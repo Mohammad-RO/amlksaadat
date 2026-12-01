@@ -145,29 +145,29 @@ export function AdminPage() {
         <DescriptionTemplateSection />
       ) : (
         <>
-          <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto]">
+          <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] border border-panel-line bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto]">
             <input
-              className="rounded-2xl border border-line px-4 py-3 outline-none focus:border-pine"
+              className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
               placeholder="نام مشاور"
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
             />
             <input
-              className="rounded-2xl border border-line px-4 py-3 outline-none focus:border-pine"
+              className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
               placeholder="شماره موبایل"
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
               required
             />
-            <button disabled={busy} className="rounded-full bg-[#1f8a45] px-5 py-3 text-white disabled:opacity-60">
+            <button disabled={busy} className="rounded-full bg-pine px-5 py-3 text-white hover:bg-pine-dark disabled:opacity-60">
               افزودن
             </button>
           </form>
 
-          <div className="mt-5 overflow-hidden rounded-[28px] bg-white shadow-[0_10px_30px_rgba(40,90,50,0.06)]">
+          <div className="mt-5 overflow-hidden rounded-[28px] border border-panel-line bg-white shadow-[0_10px_30px_rgba(40,90,50,0.06)]">
             <table className="w-full text-sm">
-              <thead className="bg-sand text-ink/70">
+              <thead className="bg-panel-tint text-pine">
                 <tr>
                   <th className="px-4 py-3 text-right font-medium">نام</th>
                   <th className="px-4 py-3 text-right font-medium">شماره</th>
@@ -178,16 +178,18 @@ export function AdminPage() {
               </thead>
               <tbody>
                 {agents.map((agent) => (
-                  <tr key={agent.id} className="border-t border-line">
+                  <tr key={agent.id} className="border-t border-panel-line">
                     <td className="px-4 py-3">{agent.name}</td>
                     <td className="px-4 py-3" dir="ltr">{agent.phone}</td>
                     <td className="px-4 py-3">{agent.listings_count}</td>
-                    <td className="px-4 py-3">{agent.is_active ? "فعال" : "غیرفعال"}</td>
+                    <td className="px-4 py-3">
+                      <span className={agent.is_active ? "text-pine" : "text-ink/60"}>{agent.is_active ? "فعال" : "غیرفعال"}</span>
+                    </td>
                     <td className="px-4 py-3">
                       <button className="text-pine" onClick={() => setEdit({ id: agent.id, name: agent.name, phone: agent.phone })}>
                         ویرایش
                       </button>
-                      <button className="mr-3 text-copper" onClick={() => toggle(agent)}>
+                      <button className="mr-3 text-moss" onClick={() => toggle(agent)}>
                         {agent.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
                       </button>
                     </td>
@@ -205,11 +207,11 @@ export function AdminPage() {
           </div>
 
           {edit.id > 0 && (
-            <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto_auto]">
-              <input className="rounded-2xl border border-line px-4 py-3" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} required />
-              <input className="rounded-2xl border border-line px-4 py-3" value={edit.phone} onChange={(event) => setEdit({ ...edit, phone: event.target.value })} required />
-              <button className="rounded-full bg-[#1f8a45] px-4 py-3 text-white">ذخیره</button>
-              <button type="button" className="rounded-2xl border border-line px-4 py-3" onClick={() => setEdit(emptyEdit)}>
+            <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-[28px] border border-panel-line bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto_auto]">
+              <input className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} required />
+              <input className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.phone} onChange={(event) => setEdit({ ...edit, phone: event.target.value })} required />
+              <button className="rounded-full bg-pine px-4 py-3 text-white hover:bg-pine-dark">ذخیره</button>
+              <button type="button" className="rounded-full border border-panel-line bg-white px-4 py-3 text-pine" onClick={() => setEdit(emptyEdit)}>
                 بستن
               </button>
             </form>

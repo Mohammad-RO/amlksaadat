@@ -47,7 +47,7 @@ export function LoginPage() {
             <path d="M112 104h18v16h-18zM190 104h18v16h-18z" stroke="currentColor" strokeWidth="1.5" />
             <circle cx="160" cy="34" r="3" fill="currentColor" fillOpacity="0.8" />
           </svg>
-          <p className="brand-word mt-8 text-3xl font-medium">IranHouseVIP</p>
+          <p className="brand-word mt-8 text-3xl font-medium">TehranHouse</p>
           <span className="mt-5 h-px w-14 bg-sand/60" />
         </div>
       </section>

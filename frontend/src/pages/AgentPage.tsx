@@ -74,14 +74,14 @@ export function AgentPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-8">
-      <header className="flex items-center justify-between gap-4">
+    <main className="app-scene min-h-screen px-4 py-8">
+      <header className="mx-auto flex max-w-5xl items-center justify-between gap-4">
         <div>
           <p className="text-sm text-moss">پنل مشاور</p>
-          <h1 className="text-2xl font-semibold">{name}</h1>
+          <h1 className="text-2xl font-semibold text-pine">{name}</h1>
         </div>
         <button
-          className="rounded-full border border-line bg-paper px-4 py-2 text-sm"
+          className="rounded-full border border-panel-line bg-white px-4 py-2 text-sm text-pine shadow-sm hover:bg-panel-tint"
           onClick={() => {
             clearToken();
             localStorage.removeItem("amlak_name");
@@ -92,11 +92,11 @@ export function AgentPage() {
         </button>
       </header>
 
-      <form onSubmit={onSubmit} className="mt-8 rounded-3xl border border-line bg-paper p-5">
+      <form onSubmit={onSubmit} className="mx-auto mt-8 max-w-5xl rounded-3xl border border-panel-line bg-white p-5 shadow-sm">
         <label className="block text-sm font-medium">
           لینک آگهی دیوار
           <input
-            className="mt-2 w-full rounded-2xl border border-line bg-white px-4 py-3 outline-none focus:border-pine"
+            className="mt-2 w-full rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
             placeholder="https://divar.ir/v/..."
             value={url}
             onChange={(event) => setUrl(event.target.value)}
@@ -106,7 +106,7 @@ export function AgentPage() {
         <button
           type="submit"
           disabled={busy}
-          className="mt-4 rounded-2xl bg-pine px-5 py-3 text-sm text-white disabled:opacity-60"
+          className="mt-4 rounded-full bg-pine px-5 py-3 text-sm text-white hover:bg-pine-dark disabled:opacity-60"
         >
           {busy ? "در حال خواندن دیوار..." : "ثبت آگهی"}
         </button>
@@ -120,10 +120,10 @@ export function AgentPage() {
         )}
       </form>
 
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold">آگهی‌های من</h2>
+      <section className="mx-auto mt-8 max-w-5xl">
+        <h2 className="text-lg font-semibold text-pine">آگهی‌های من</h2>
         {items.length === 0 ? (
-          <p className="mt-4 rounded-3xl border border-dashed border-line bg-paper px-5 py-8 text-sm text-ink/60">
+          <p className="mt-4 rounded-3xl border border-dashed border-panel-line bg-white px-5 py-8 text-sm text-ink/70">
             هنوز آگهی‌ای ثبت نشده است.
           </p>
         ) : (
@@ -131,26 +131,26 @@ export function AgentPage() {
             {items.map((item) => {
               const open = openIds.includes(item.id);
               return (
-                <article key={item.id} className="overflow-hidden rounded-3xl border border-line bg-paper">
+                <article key={item.id} className="overflow-hidden rounded-3xl border border-panel-line bg-white shadow-sm">
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 px-5 py-4 text-right"
+                    className="flex w-full items-center gap-3 px-5 py-4 text-right hover:bg-panel-tint"
                     aria-expanded={open}
                     onClick={() => toggle(item.id)}
                   >
                     <h3 className="min-w-0 flex-1 font-semibold leading-7">{item.title}</h3>
                     <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                       {item.deal_type && (
-                        <span className="rounded-full bg-sand px-3 py-1 text-xs">{item.deal_type}</span>
+                        <span className="rounded-full bg-panel-tint px-3 py-1 text-xs text-pine">{item.deal_type}</span>
                       )}
                       {item.category && (
-                        <span className="rounded-full bg-sand px-3 py-1 text-xs">{item.category}</span>
+                        <span className="rounded-full bg-panel-tint px-3 py-1 text-xs text-pine">{item.category}</span>
                       )}
                     </span>
                     <svg
                       viewBox="0 0 20 20"
                       aria-hidden="true"
-                      className={`h-5 w-5 shrink-0 text-ink/50 transition-transform ${open ? "rotate-180" : ""}`}
+                      className={`h-5 w-5 shrink-0 text-moss transition-transform ${open ? "rotate-180" : ""}`}
                     >
                       <path
                         d="M5 7.5 10 12.5 15 7.5"
@@ -163,33 +163,33 @@ export function AgentPage() {
                     </svg>
                   </button>
                   {open && (
-                    <div className="border-t border-line px-5 py-4">
+                    <div className="border-t border-panel-line px-5 py-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-sm text-ink/60">{item.created_at_jalali}</p>
-                        <span className="rounded-full bg-sand px-3 py-1 text-sm">کد {item.unique_code}</span>
+                        <span className="rounded-full bg-panel-tint px-3 py-1 text-sm text-pine">کد {item.unique_code}</span>
                       </div>
                       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                        <div className="rounded-2xl bg-sand px-3 py-2">متراژ: {field(item.area, "متر")}</div>
+                        <div className="rounded-2xl bg-panel-tint px-3 py-2">متراژ: {field(item.area, "متر")}</div>
                         {item.deal_type === "اجاره" ? (
                           <>
-                            <div className="rounded-2xl bg-sand px-3 py-2">
+                            <div className="rounded-2xl bg-panel-tint px-3 py-2">
                               رهن: {moneyRange(item.deposit_min ?? item.deposit, item.deposit_max ?? item.deposit)}
                             </div>
-                            <div className="rounded-2xl bg-sand px-3 py-2">
+                            <div className="rounded-2xl bg-panel-tint px-3 py-2">
                               اجاره: {moneyRange(item.rent_min ?? item.rent, item.rent_max ?? item.rent, true)}
                             </div>
                             {item.rent_convertible && (
-                              <div className="rounded-2xl bg-sand px-3 py-2">ودیعه و اجاره: قابل تبدیل</div>
+                              <div className="rounded-2xl bg-panel-tint px-3 py-2">ودیعه و اجاره: قابل تبدیل</div>
                             )}
                           </>
                         ) : (
-                          <div className="rounded-2xl bg-sand px-3 py-2">
+                          <div className="rounded-2xl bg-panel-tint px-3 py-2">
                             قیمت: {item.price === null ? "نامشخص" : `${money.format(item.price)} تومان`}
                           </div>
                         )}
-                        <div className="rounded-2xl bg-sand px-3 py-2">خواب: {item.bedrooms ?? "نامشخص"}</div>
+                        <div className="rounded-2xl bg-panel-tint px-3 py-2">خواب: {item.bedrooms ?? "نامشخص"}</div>
                       </dl>
-                      <pre className="mt-4 whitespace-pre-wrap rounded-2xl bg-sand/70 px-4 py-3 text-sm leading-7">
+                      <pre className="mt-4 whitespace-pre-wrap rounded-2xl bg-panel-tint px-4 py-3 text-sm leading-7">
                         {item.structured_text}
                       </pre>
                       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
