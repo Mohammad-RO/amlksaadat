@@ -3,8 +3,14 @@ import logging
 import re
 
 from openai import OpenAI
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.database import office_id
+from app.models import DescriptionTemplate
+from app.schemas import DescriptionTemplateSettings, DescriptionTemplateUpdate
 from app.services.divar import DivarPost
 from app.utils import format_toman_range
 
@@ -24,6 +30,8 @@ SYSTEM_PROMPT = """
 لحن و معنای اصلی متن را تغییر نده.
 
 """
+
+DESCRIPTION_HEADER = "📝 توضیحات\n"
 
 ICON_RULES = (
     ("هر متر", "📏"),
@@ -231,13 +239,21 @@ def listing_details(text: str) -> str:
     preview = listing_preview(text)
     headline = listing_headline(text)
     fact_fields = _fact_fields_for(_spec_pairs_from_text(text))
+    # Treat a composed description as free text, even when it contains lines that look like listing facts.
+    before_code, separator, code = text.rpartition("\n\nکد: ")
+    description = None
+    if separator and re.fullmatch(r"[0-9]{8}", code):
+        description = re.search(r"^" + DESCRIPTION_HEADER, before_code, flags=re.MULTILINE)
+    facts_text = text[:description.start()] if description else text
     rest = []
-    for line in text.splitlines():
+    for line in facts_text.splitlines():
         if not _is_kept_detail_line(line, fact_fields):
             continue
         if headline and line.strip() == headline:
             continue
         rest.append(line)
+    if description:
+        rest.append(text[description.start():])
     extra = "\n".join(rest).strip()
     if not extra:
         return preview
@@ -284,10 +300,9 @@ def compose_listing_text(post: DivarPost, description: str) -> str:
     spec_lines = [f"{icon_for(title)} {title}: {value}" for title, value in visible_specs]
     if spec_lines:
         parts.append("\n".join(spec_lines))
-    cleaned = description.strip()
-    if cleaned:
-        parts.append(f"📝 توضیحات\n{cleaned}")
-    return "\n\n".join(parts).strip()
+    if description.strip():
+        parts.append(f"{DESCRIPTION_HEADER}{description}")
+    return "\n\n".join(parts)
 
 
 def _strip_model_code(text: str) -> str:
@@ -295,13 +310,47 @@ def _strip_model_code(text: str) -> str:
     return "\n".join(kept).strip()
 
 
-def _complete(description: str) -> str:
+def get_description_template(db: Session) -> DescriptionTemplateSettings:
+    row = db.execute(
+        select(DescriptionTemplate.llm_enabled, DescriptionTemplate.system_prompt).where(DescriptionTemplate.id == office_id(db))
+    ).one_or_none()
+    if row is None:
+        return DescriptionTemplateSettings(llm_enabled=True, system_prompt=SYSTEM_PROMPT.strip())
+    prompt = row.system_prompt
+    if row.llm_enabled and not prompt.strip():
+        prompt = SYSTEM_PROMPT.strip()
+    return DescriptionTemplateSettings(llm_enabled=row.llm_enabled, system_prompt=prompt)
+
+
+def save_description_template(
+    db: Session, template: DescriptionTemplateSettings | DescriptionTemplateUpdate
+) -> DescriptionTemplateSettings:
+    values = template.model_dump(exclude_none=True)
+    if not values:
+        return get_description_template(db)
+
+    statement = update(DescriptionTemplate).where(DescriptionTemplate.id == office_id(db)).values(**values)
+    if not db.execute(statement).rowcount:
+        defaults = {"llm_enabled": True, "system_prompt": SYSTEM_PROMPT.strip()}
+        db.add(DescriptionTemplate(id=office_id(db), **(defaults | values)))
+        try:
+            db.flush()
+        except IntegrityError:
+            # Another admin may have created the settings since this request checked for the row.
+            db.rollback()
+            db.execute(statement)
+    saved = get_description_template(db)
+    db.commit()
+    return saved
+
+
+def _complete(description: str, system_prompt: str) -> str:
     client = OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
     response = client.chat.completions.create(
         model=settings.llm_model,
         temperature=0.2,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": description},
         ],
     )
@@ -309,17 +358,16 @@ def _complete(description: str) -> str:
     return _strip_model_code(content)
 
 
-async def rewrite_description(description: str) -> tuple[str, bool]:
-    plain = description.strip()
-    if not plain:
-        return "", False
+async def rewrite_description(description: str, template: DescriptionTemplateSettings) -> tuple[str, bool]:
+    if not template.llm_enabled or not description.strip():
+        return description, False
     if not settings.llm_api_key.strip() or settings.llm_api_key.strip() == "aaa":
-        return plain, False
+        return description, False
     try:
-        text = await asyncio.to_thread(_complete, plain)
+        text = await asyncio.to_thread(_complete, description, template.system_prompt)
     except Exception:
         logger.exception("llm rewrite failed")
-        return plain, False
-    if len(text) < 8:
-        return plain, False
+        return description, False
+    if not text:
+        return description, False
     return text, True

@@ -29,7 +29,7 @@ class DivarColleagueSyncTest(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://")
         Base.metadata.create_all(engine)
-        self.db = sessionmaker(bind=engine)()
+        self.db = sessionmaker(bind=engine)(info={"office_id": 1})
 
     def tearDown(self):
         self.db.close()
@@ -320,52 +320,41 @@ class DivarColleagueSyncTest(unittest.TestCase):
 
 
 class DivarSyncPauseTest(unittest.TestCase):
-    def tearDown(self):
-        from app.services import divar_import
-
-        divar_import._gate.set()
-        divar_import._status = divar_import.SyncStatus()
-        divar_import.save_sync_mark = self._saved_mark
-
     def setUp(self):
-        from app.services import divar_import
+        from app.services.divar_import import OfficeSync
 
-        self._saved_mark = divar_import.save_sync_mark
-        divar_import.save_sync_mark = lambda *args, **kwargs: None
+        self.job = OfficeSync(1)
+        self.job.save_sync_mark = lambda *args: None
 
     def test_pause_holds_until_resume(self):
-        from app.services import divar_import
-
         async def main():
-            divar_import._gate = asyncio.Event()
-            divar_import._gate.set()
-            divar_import._status.running = True
-            divar_import.pause_sync()
-            self.assertTrue(divar_import.sync_status().paused)
-            task = asyncio.create_task(divar_import._wait_if_paused())
+            self.job.gate = asyncio.Event()
+            self.job.gate.set()
+            self.job.status.running = True
+            self.job.pause_sync()
+            self.assertTrue(self.job.status.paused)
+            task = asyncio.create_task(self.job._wait_if_paused())
             await asyncio.sleep(0.05)
             self.assertFalse(task.done())
-            divar_import.resume_sync()
+            self.job.resume_sync()
             await task
-            self.assertFalse(divar_import.sync_status().paused)
+            self.assertFalse(self.job.status.paused)
 
         asyncio.run(main())
 
     def test_cancel_stops_instead_of_resuming(self):
-        from app.services import divar_import
-
         async def main():
-            divar_import._gate = asyncio.Event()
-            divar_import._gate.set()
-            divar_import._status.running = True
-            divar_import._status.phase = "sending"
-            divar_import.pause_sync()
-            task = asyncio.create_task(divar_import._wait_if_paused())
+            self.job.gate = asyncio.Event()
+            self.job.gate.set()
+            self.job.status.running = True
+            self.job.status.phase = "sending"
+            self.job.pause_sync()
+            task = asyncio.create_task(self.job._wait_if_paused())
             await asyncio.sleep(0.05)
-            divar_import.cancel_sync()
+            self.job.cancel_sync()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-            resumed = divar_import.resume_sync()
+            resumed = self.job.resume_sync()
             self.assertFalse(resumed.running)
             self.assertFalse(resumed.paused)
             self.assertEqual(resumed.phase, "idle")

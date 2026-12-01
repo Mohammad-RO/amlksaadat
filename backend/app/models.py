@@ -11,8 +11,18 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Office(Base):
+    __tablename__ = "offices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class Agent(Base):
     __tablename__ = "agents"
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -28,7 +38,8 @@ class Agent(Base):
 
 class Listing(Base):
     __tablename__ = "listings"
-    __table_args__ = (UniqueConstraint("divar_token", name="uq_listings_divar_token"),)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)
+    __table_args__ = (UniqueConstraint("office_id", "divar_token", name="uq_listings_divar_token"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"), index=True, nullable=False)
@@ -93,6 +104,14 @@ class BuyerSession(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
+class DescriptionTemplate(Base):
+    __tablename__ = "description_template"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    llm_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class DivarConnection(Base):
     __tablename__ = "divar_connection"
 
@@ -121,7 +140,8 @@ class DivarConnection(Base):
 
 class DivarColleague(Base):
     __tablename__ = "divar_colleagues"
-    __table_args__ = (UniqueConstraint("business_token", "relation_token", name="uq_divar_colleague"),)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)
+    __table_args__ = (UniqueConstraint("office_id", "business_token", "relation_token", name="uq_divar_colleague"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     business_token: Mapped[str] = mapped_column(String(32), index=True, nullable=False)

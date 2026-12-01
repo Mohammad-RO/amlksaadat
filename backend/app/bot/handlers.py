@@ -6,6 +6,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from app.database import SessionLocal
 from app.models import BuyerSession, Listing
+from app.services.archive import telegram_text_chunks
 from app.services.llm import listing_details, listing_preview
 from app.services.matching import match_listings
 from app.utils import to_english_digits
@@ -218,15 +219,6 @@ def _preview_listing(text: str) -> str:
     return listing_preview(text)
 
 
-def _clip(text: str) -> str:
-    if len(text) <= 3800:
-        return text
-    lines = text.splitlines()
-    tail = lines[-1] if lines else ""
-    head = "\n".join(lines[:-1])[:3600].rstrip()
-    return f"{head}\n…\n{tail}"
-
-
 async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_TYPE) -> None:
     db = SessionLocal()
     try:
@@ -237,13 +229,15 @@ async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_T
         agent = listing.agent
         consultant_name = listing.consultant_name or agent.name
         consultant_phone = listing.consultant_phone or agent.phone
-        text = _clip(listing_details(listing.structured_text))
+        text = listing_details(listing.structured_text)
         text = f"{text}\n\nمشاور: {consultant_name}\nشماره تماس: {consultant_phone}"
-        await context.bot.send_message(chat_id, text)
         file_ids = list(listing.image_file_ids or [])
         urls = list(listing.image_urls or [])
     finally:
         db.close()
+
+    for chunk in telegram_text_chunks(text):
+        await context.bot.send_message(chat_id, chunk)
 
     photos: list[str | bytes] = file_ids
     if not photos and urls:
@@ -293,7 +287,7 @@ async def _send_match(chat_id: int, code: str, text: str, file_id: str, url: str
             return
         except Exception:
             logger.exception("could not send listing preview photo")
-    await context.bot.send_message(chat_id, _clip(caption), reply_markup=keyboard)
+    await context.bot.send_message(chat_id, caption, reply_markup=keyboard)
 
 
 async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.DEFAULT_TYPE) -> None:

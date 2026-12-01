@@ -16,7 +16,7 @@ import {
 import { AlertIcon, CalendarIcon, ChartIcon, CheckIcon, ChevronIcon, HouseIcon, ListIcon, MegaphoneIcon, PencilIcon, PlusIcon, RefreshIcon, SpecIcon, SwapIcon, UserIcon } from "../icons";
 import type { DivarColleague, DivarColleagues, DivarSync, DivarSyncReport } from "../types";
 
-const PLACEHOLDER = "https://divar.ir/my-divar/my-business/wgiqQiGe/agent-management";
+const PLACEHOLDER = "https://divar.ir/my-divar/my-business/BUSINESS_ID/agent-management";
 const POSTS_PLACEHOLDER = "https://divar.ir/my-divar/my-posts";
 
 function adLabel(title: string, consultant: string) {
@@ -693,7 +693,7 @@ export function DivarColleaguesSection() {
           <div className="w-full max-w-md rounded-3xl bg-white p-6">
             <h2 className="text-lg font-semibold">حذف اطلاعات</h2>
             <p className="mt-3 text-sm leading-7">
-              با زدن این گزینه، همه داده‌های دیتابیس تلگرام حذف می‌شوند. آیا مطمئن هستید؟
+              همهٔ آگهی‌های این دفتر و فهرست همکاران دیوار آن حذف می‌شوند. آیا مطمئن هستید؟
             </p>
             <div className="mt-5 flex gap-2">
               <button

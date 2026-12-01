@@ -1,4 +1,6 @@
-export type Role = "admin" | "agent";
+export type Role = "superadmin" | "admin" | "agent";
+
+export type Office = { id: number; name: string; username: string };
 
 export type Session = {
   role: Role;
@@ -18,6 +20,11 @@ export type DivarColleague = {
   id: number;
   name: string;
   phone: string;
+};
+
+export type DescriptionTemplateSettings = {
+  llm_enabled: boolean;
+  system_prompt: string;
 };
 
 export type DivarSyncChange = {

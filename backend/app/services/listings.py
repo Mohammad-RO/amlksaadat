@@ -3,11 +3,12 @@ import re
 
 from sqlalchemy.orm import Session
 
+from app.database import office_id
 from app.errors import AppError
 from app.models import Agent, Listing
 from app.services.archive import archive_configured, archive_images, archive_text
 from app.services.divar import DivarPost, fetch_divar_post
-from app.services.llm import compose_listing_text, images_belong_to_listing, rewrite_description
+from app.services.llm import compose_listing_text, get_description_template, images_belong_to_listing, rewrite_description
 from app.utils import duplicate_message, extract_divar_token, format_price, format_toman, format_toman_range
 
 
@@ -16,9 +17,11 @@ IMPORT_NAME = "ورود دیوار"
 
 
 def import_agent(db: Session) -> Agent:
-    agent = db.query(Agent).filter(Agent.phone == IMPORT_PHONE).one_or_none()
+    owner = office_id(db)
+    phone = IMPORT_PHONE if owner == 1 else f"sync-{owner}"
+    agent = db.query(Agent).filter_by(office_id=owner, phone=phone).one_or_none()
     if agent is None:
-        agent = Agent(name=IMPORT_NAME, phone=IMPORT_PHONE, is_active=False)
+        agent = Agent(office_id=owner, name=IMPORT_NAME, phone=phone, is_active=False)
         db.add(agent)
         db.commit()
         db.refresh(agent)
@@ -209,8 +212,9 @@ async def refresh_listing_content(db: Session, listing: Listing) -> list[dict]:
     changes = describe_listing_changes(listing, post)
     if not changes:
         return []
-    rewritten, llm_used = await rewrite_description(post.description)
-    structured = compose_listing_text(post, rewritten).rstrip()
+    template = get_description_template(db)
+    rewritten, llm_used = await rewrite_description(post.description, template)
+    structured = compose_listing_text(post, rewritten)
     structured = f"{structured}\n\nکد: {listing.unique_code}" if structured else f"کد: {listing.unique_code}"
     image_urls = visible_image_urls(post)
     if image_urls != list(listing.image_urls or []):
@@ -267,21 +271,23 @@ async def register_listing(
     if not token:
         raise AppError("توکن آگهی از انتهای لینک دیوار خوانده نشد.", 400)
 
-    existing = db.query(Listing).filter(Listing.divar_token == token).one_or_none()
+    existing = db.query(Listing).filter_by(office_id=agent.office_id, divar_token=token).one_or_none()
     if existing:
         raise AppError(duplicate_message(existing.agent.name, existing.created_at), 409)
 
     post = await fetch_divar_post(token)
     if post.category not in {"residential", "commercial"} or post.deal_type not in {"sell", "rent"}:
         raise AppError("دسته این آگهی در دیوار جزو فروش یا اجارهٔ مسکونی و اداری نیست.", 400)
-    rewritten, llm_used = await rewrite_description(post.description)
+    template = get_description_template(db)
+    rewritten, llm_used = await rewrite_description(post.description, template)
     code = _unique_code(db)
-    structured = compose_listing_text(post, rewritten).rstrip()
+    structured = compose_listing_text(post, rewritten)
     structured = f"{structured}\n\nکد: {code}" if structured else f"کد: {code}"
     image_urls = visible_image_urls(post)
     file_ids = await archive_images(image_urls)
 
     listing = Listing(
+        office_id=agent.office_id,
         agent_id=agent.id,
         divar_url=raw_url,
         divar_token=token,
@@ -313,7 +319,7 @@ async def register_listing(
         db.commit()
     except Exception as exc:
         db.rollback()
-        raced = db.query(Listing).filter(Listing.divar_token == token).one_or_none()
+        raced = db.query(Listing).filter_by(office_id=agent.office_id, divar_token=token).one_or_none()
         if raced:
             raise AppError(duplicate_message(raced.agent.name, raced.created_at), 409) from exc
         raise
@@ -324,7 +330,7 @@ async def register_listing(
         warnings.append(
             "بعضی از مشخصات از دیوار خوانده نشد. اگر خریدار همان مورد را انتخاب کند، این آگهی در نتایج نمی‌آید."
         )
-    if post.description and not listing.llm_used:
+    if template.llm_enabled and post.description.strip() and not listing.llm_used:
         warnings.append("متن توضیحات بدون بازنویسی مدل زبانی ذخیره شد.")
     if image_urls and len(file_ids) < len(image_urls):
         missing = len(image_urls) - len(file_ids)

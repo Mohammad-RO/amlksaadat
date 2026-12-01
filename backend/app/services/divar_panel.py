@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from app.config import settings
+from app.database import office_id
 from app.errors import AppError
 from app.models import DivarColleague, DivarConnection
 from app.utils import normalize_phone, to_english_digits
@@ -95,7 +96,7 @@ def colleague_rows(db, business_token: str) -> list[DivarColleague]:
         return []
     return (
         db.query(DivarColleague)
-        .filter(DivarColleague.business_token == business_token)
+        .filter_by(office_id=office_id(db), business_token=business_token)
         .order_by(DivarColleague.name, DivarColleague.id)
         .all()
     )
@@ -129,7 +130,7 @@ def start_divar_login(db, phone: str) -> None:
 
 
 def confirm_divar_login(db, code: str) -> None:
-    row = db.get(DivarConnection, 1)
+    row = db.get(DivarConnection, office_id(db))
     if row is None or not row.pending_pre_auth or row.pending_at is None:
         raise AppError("اول شماره را وارد کنید تا کد دیوار ارسال شود.")
     issued = row.pending_at
@@ -177,7 +178,7 @@ class ColleagueDiff:
 
 
 def refresh_colleagues(db) -> tuple[bool, int, int, int, ColleagueDiff]:
-    row = db.get(DivarConnection, 1)
+    row = db.get(DivarConnection, office_id(db))
     if row is None or not row.business_token:
         raise AppError("اول لینک مدیریت همکاران را ثبت کنید.")
     if not row.cookies:
@@ -202,7 +203,7 @@ def apply_colleague_snapshot(
         raise AppError("دیوار لیست همکاران را برنگرداند.")
     existing = {
         item.relation_token: item
-        for item in db.query(DivarColleague).filter(DivarColleague.business_token == business_token)
+        for item in db.query(DivarColleague).filter_by(office_id=office_id(db), business_token=business_token)
     }
     seen: set[str] = set()
     added = 0
@@ -215,6 +216,7 @@ def apply_colleague_snapshot(
         if current is None:
             db.add(
                 DivarColleague(
+                    office_id=office_id(db),
                     business_token=business_token,
                     relation_token=person.relation_token,
                     name=person.name,
@@ -476,9 +478,9 @@ def _compact(value: str) -> str:
 
 
 def _connection(db) -> DivarConnection:
-    row = db.get(DivarConnection, 1)
+    row = db.get(DivarConnection, office_id(db))
     if row is None:
-        row = DivarConnection(id=1)
+        row = DivarConnection(id=office_id(db))
         db.add(row)
         db.flush()
     return row

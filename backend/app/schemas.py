@@ -3,6 +3,20 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class OfficeCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=8, max_length=256)
+
+
+class OfficeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    username: str
+
+
 class AdminLogin(BaseModel):
     username: str
     password: str
@@ -38,6 +52,16 @@ class AgentOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DescriptionTemplateSettings(BaseModel):
+    llm_enabled: bool
+    system_prompt: str
+
+
+class DescriptionTemplateUpdate(BaseModel):
+    llm_enabled: bool | None = None
+    system_prompt: str | None = None
 
 
 class ListingCreate(BaseModel):

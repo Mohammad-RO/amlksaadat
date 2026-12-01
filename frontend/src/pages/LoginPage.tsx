@@ -20,8 +20,8 @@ export function LoginPage() {
         await loginAgent(phone);
         navigate("/panel");
       } else {
-        await loginAdmin(username, password);
-        navigate("/admin");
+        const session = await loginAdmin(username, password);
+        navigate(session.role === "superadmin" ? "/superadmin" : "/admin");
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود انجام نشد.");

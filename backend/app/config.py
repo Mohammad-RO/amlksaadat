@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     secret_key: str = "change-this-secret"
     admin_username: str = "admin"
     admin_password: str = "admin123"
+    superadmin_username: str = "superadmin"
+    superadmin_password: str = ""
     telegram_bot_token: str = ""
     telegram_archive_chat_id: str = ""
     llm_base_url: str = "https://api.gapgpt.app/v1"

@@ -1,4 +1,4 @@
-import type { Agent, DivarColleagues, DivarRefresh, DivarSync, Listing, Role } from "./types";
+import type { Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Office, Role } from "./types";
 
 const TOKEN_KEY = "amlak_token";
 
@@ -53,8 +53,30 @@ export async function currentSession() {
   return request<{ role: Role; name: string }>("/auth/me");
 }
 
+export function listOffices() {
+  return request<Office[]>("/superadmin/offices");
+}
+
+export function createOffice(name: string, username: string, password: string) {
+  return request<Office>("/superadmin/offices", {
+    method: "POST",
+    body: JSON.stringify({ name, username, password }),
+  });
+}
+
 export async function listAgents() {
   return request<Agent[]>("/admin/agents");
+}
+
+export function getDescriptionTemplate(signal: AbortSignal) {
+  return request<DescriptionTemplateSettings>("/admin/description-template", { signal });
+}
+
+export function updateDescriptionTemplate(changes: Partial<DescriptionTemplateSettings>) {
+  return request<DescriptionTemplateSettings>("/admin/description-template", {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
 }
 
 export async function createAgent(name: string, phone: string) {

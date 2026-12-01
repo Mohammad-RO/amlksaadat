@@ -9,7 +9,7 @@ from app.bot.runner import run_bot
 from app.config import settings
 from app.database import init_db
 from app.errors import AppError
-from app.routers import admin, auth, listings
+from app.routers import admin, auth, listings, offices
 from app.schemas import HealthOut
 from fastapi.responses import JSONResponse
 
@@ -55,6 +55,7 @@ def health() -> HealthOut:
     )
 
 
+app.include_router(offices.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(listings.router, prefix="/api")

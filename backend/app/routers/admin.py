@@ -5,13 +5,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import get_db, office_id
 from app.deps import require_admin
 from app.models import Agent, DivarColleague, DivarConnection, Listing
 from app.schemas import (
     AgentCreate,
     AgentOut,
     AgentUpdate,
+    DescriptionTemplateSettings,
+    DescriptionTemplateUpdate,
     DivarCodeIn,
     DivarColleagueOut,
     DivarColleaguesOut,
@@ -21,7 +23,7 @@ from app.schemas import (
     DivarRefreshOut,
     DivarSyncOut,
 )
-from app.services.divar_import import cancel_sync, pause_sync, resume_sync, start_sync, sync_result_note, sync_status
+from app.services.divar_import import office_sync, sync_result_note
 from app.services.divar_panel import (
     DivarLoginRequired,
     colleague_rows,
@@ -31,10 +33,34 @@ from app.services.divar_panel import (
     save_posts_link,
     start_divar_login,
 )
+from app.services.llm import get_description_template, save_description_template
 from app.utils import format_jalali, normalize_phone
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 logger = logging.getLogger(__name__)
+
+
+@router.get("/description-template", response_model=DescriptionTemplateSettings)
+def read_description_template(db: Session = Depends(get_db)) -> DescriptionTemplateSettings:
+    return get_description_template(db)
+
+
+@router.put("/description-template", response_model=DescriptionTemplateSettings)
+def update_description_template(
+    body: DescriptionTemplateSettings, db: Session = Depends(get_db)
+) -> DescriptionTemplateSettings:
+    if body.llm_enabled and not body.system_prompt.strip():
+        raise HTTPException(status_code=400, detail="پرامپت سیستم را وارد کنید.")
+    return save_description_template(db, body)
+
+
+@router.patch("/description-template", response_model=DescriptionTemplateSettings)
+def patch_description_template(
+    body: DescriptionTemplateUpdate, db: Session = Depends(get_db)
+) -> DescriptionTemplateSettings:
+    if body.system_prompt is not None and not body.system_prompt.strip():
+        raise HTTPException(status_code=400, detail="پرامپت سیستم را وارد کنید.")
+    return save_description_template(db, body)
 
 
 def _agent_out(agent: Agent, count: int) -> AgentOut:
@@ -53,6 +79,7 @@ def list_agents(db: Session = Depends(get_db)) -> list[AgentOut]:
     rows = (
         db.query(Agent, func.count(Listing.id))
         .outerjoin(Listing, Listing.agent_id == Agent.id)
+        .filter(Agent.office_id == office_id(db))
         .group_by(Agent.id, Agent.name, Agent.phone, Agent.is_active, Agent.created_at, Agent.updated_at)
         .order_by(Agent.created_at.desc())
         .all()
@@ -68,7 +95,7 @@ def create_agent(body: AgentCreate, db: Session = Depends(get_db)) -> AgentOut:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if db.query(Agent).filter(Agent.phone == phone).first():
         raise HTTPException(status_code=409, detail="این شماره قبلاً ثبت شده است.")
-    agent = Agent(name=body.name.strip(), phone=phone, is_active=True)
+    agent = Agent(office_id=office_id(db), name=body.name.strip(), phone=phone, is_active=True)
     db.add(agent)
     db.commit()
     db.refresh(agent)
@@ -78,7 +105,7 @@ def create_agent(body: AgentCreate, db: Session = Depends(get_db)) -> AgentOut:
 @router.patch("/agents/{agent_id}", response_model=AgentOut)
 def update_agent(agent_id: int, body: AgentUpdate, db: Session = Depends(get_db)) -> AgentOut:
     agent = db.get(Agent, agent_id)
-    if agent is None:
+    if agent is None or agent.office_id != office_id(db):
         raise HTTPException(status_code=404, detail="مشاور پیدا نشد.")
     if body.name is not None:
         agent.name = body.name.strip()
@@ -105,7 +132,7 @@ def _divar_items(db: Session, business_token: str) -> list[DivarColleagueOut]:
 
 
 def _divar_state(db: Session) -> tuple[str, str, str, list[DivarColleagueOut]]:
-    row = db.get(DivarConnection, 1)
+    row = db.get(DivarConnection, office_id(db))
     url = row.url if row else ""
     posts_url = row.posts_url if row else ""
     token = row.business_token if row else ""
@@ -123,7 +150,7 @@ def _report_out(raw: object) -> DivarSyncReportOut | None:
 
 
 def _colleagues_out(db: Session, url: str, posts_url: str, business_token: str) -> DivarColleaguesOut:
-    row = db.get(DivarConnection, 1)
+    row = db.get(DivarConnection, office_id(db))
     stamp = ""
     note = ""
     report = None
@@ -141,8 +168,8 @@ def _colleagues_out(db: Session, url: str, posts_url: str, business_token: str) 
     )
 
 
-def _sync_out() -> DivarSyncOut:
-    status = sync_status()
+def _sync_out(db: Session) -> DivarSyncOut:
+    status = office_sync(office_id(db)).status
     return DivarSyncOut(
         running=status.running,
         needs_login=status.needs_login,
@@ -192,41 +219,41 @@ def refresh_divar_colleagues(db: Session = Depends(get_db)) -> DivarRefreshOut:
 
 
 @router.post("/divar/sync", response_model=DivarSyncOut)
-async def begin_divar_sync() -> DivarSyncOut:
-    await start_sync()
-    return _sync_out()
+async def begin_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
+    await office_sync(office_id(db)).start_sync()
+    return _sync_out(db)
 
 
 @router.get("/divar/sync", response_model=DivarSyncOut)
-def read_divar_sync() -> DivarSyncOut:
-    return _sync_out()
+async def read_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
+    return _sync_out(db)
 
 
 @router.post("/divar/sync/pause", response_model=DivarSyncOut)
-def pause_divar_sync() -> DivarSyncOut:
-    pause_sync()
-    return _sync_out()
+async def pause_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
+    office_sync(office_id(db)).pause_sync()
+    return _sync_out(db)
 
 
 @router.post("/divar/sync/resume", response_model=DivarSyncOut)
-def resume_divar_sync() -> DivarSyncOut:
-    resume_sync()
-    return _sync_out()
+async def resume_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
+    office_sync(office_id(db)).resume_sync()
+    return _sync_out(db)
 
 
 @router.post("/divar/sync/cancel", response_model=DivarSyncOut)
-def cancel_divar_sync() -> DivarSyncOut:
-    cancel_sync()
-    return _sync_out()
+async def cancel_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
+    office_sync(office_id(db)).cancel_sync()
+    return _sync_out(db)
 
 
 @router.delete("/divar/data", response_model=DivarColleaguesOut)
-def delete_divar_data(db: Session = Depends(get_db)) -> DivarColleaguesOut:
-    if sync_status().running:
+async def delete_divar_data(db: Session = Depends(get_db)) -> DivarColleaguesOut:
+    if office_sync(office_id(db)).status.running:
         raise HTTPException(status_code=409, detail="اول بروزرسانی را ببندید، بعد اطلاعات را حذف کنید.")
-    db.query(Listing).delete(synchronize_session=False)
-    db.query(DivarColleague).delete(synchronize_session=False)
-    row = db.get(DivarConnection, 1)
+    db.query(Listing).filter_by(office_id=office_id(db)).delete(synchronize_session=False)
+    db.query(DivarColleague).filter_by(office_id=office_id(db)).delete(synchronize_session=False)
+    row = db.get(DivarConnection, office_id(db))
     if row is not None:
         row.last_sync_at = None
         row.last_sync_complete = False

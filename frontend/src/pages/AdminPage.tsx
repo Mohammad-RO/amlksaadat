@@ -2,14 +2,15 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, clearToken, createAgent, listAgents, systemHealth, updateAgent } from "../api";
 import type { Agent } from "../types";
-import { HouseIcon, LogoMark, LogoutIcon, UserIcon } from "../icons";
+import { HouseIcon, LogoMark, LogoutIcon, PencilIcon, UserIcon } from "../icons";
+import { DescriptionTemplateSection } from "./DescriptionTemplateSection";
 import { DivarColleaguesSection } from "./DivarColleaguesSection";
 
 const emptyEdit = { id: 0, name: "", phone: "" };
 
 export function AdminPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"agents" | "divar">("divar");
+  const [tab, setTab] = useState<"agents" | "divar" | "description">("divar");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -92,7 +93,7 @@ export function AdminPage() {
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-ink/75">
             <UserIcon className="h-5 w-5 text-[#1f8a45]" />
-            محیط ادمین
+            مدیریت {localStorage.getItem("amlak_name")}
           </span>
           <button
             className="flex items-center gap-2 rounded-full border border-[#d5e6d6] bg-white px-4 py-2 text-sm text-[#1f8a45] shadow-sm"
@@ -122,6 +123,13 @@ export function AdminPage() {
           همکاران پنل دیوار
         </button>
         <button
+          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "description" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+          onClick={() => setTab("description")}
+        >
+          <PencilIcon className="h-4 w-4" />
+          تنظیم قالب توضیحات
+        </button>
+        <button
           className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "agents" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("agents")}
         >
@@ -133,6 +141,8 @@ export function AdminPage() {
 
       {tab === "divar" ? (
         <DivarColleaguesSection />
+      ) : tab === "description" ? (
+        <DescriptionTemplateSection />
       ) : (
         <>
           <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto]">

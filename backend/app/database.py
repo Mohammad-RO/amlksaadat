@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATA_DIR, settings
@@ -21,6 +21,10 @@ class Base(DeclarativeBase):
     pass
 
 
+def office_id(db: Session) -> int:
+    return db.info["office_id"]
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
@@ -37,6 +41,10 @@ def _ensure_column(connection, table: str, name: str, ddl: str) -> None:
 
 def init_db() -> None:
     from app import models  # noqa: F401
+    from app.security import local_secret
+
+    if not settings.superadmin_password:
+        local_secret("superadmin-password")
 
     Base.metadata.create_all(bind=engine)
     if engine.dialect.name == "sqlite":
@@ -79,7 +87,46 @@ def init_db() -> None:
             _ensure_column(connection, "buyer_sessions", "rent_min", "BIGINT")
             _ensure_column(connection, "buyer_sessions", "rent_max", "BIGINT")
             _ensure_column(connection, "buyer_sessions", "rent_skipped", "BOOLEAN NOT NULL DEFAULT 0")
+    with engine.begin() as connection:
+        if engine.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        _initialize_offices(connection)
     _backfill_building_years()
+
+
+def _initialize_offices(connection) -> None:
+    from app.models import Agent, DivarColleague, Listing, Office
+    from app.security import hash_password
+
+    offices = Office.__table__
+    if connection.execute(select(offices.c.id).where(offices.c.id == 1)).scalar_one_or_none() is None:
+        connection.execute(offices.insert().values(
+            name="املاک سعادت‌آباد", username=settings.admin_username, password_hash=hash_password(settings.admin_password)
+        ))
+    for model in (Agent, Listing, DivarColleague):
+        table = model.__table__
+        if "office_id" in {column["name"] for column in inspect(connection).get_columns(table.name)}:
+            continue
+        if connection.dialect.name == "sqlite" and model is not Agent:
+            # SQLite embeds the old global uniqueness constraints in the table definition.
+            old = f"{table.name}_before_offices"
+            connection.exec_driver_sql(f"ALTER TABLE {table.name} RENAME TO {old}")
+            for index in inspect(connection).get_indexes(old):
+                connection.exec_driver_sql(f'DROP INDEX "{index["name"]}"')
+            table.create(connection)
+            columns = ", ".join(column.name for column in table.columns if column.name != "office_id")
+            connection.exec_driver_sql(
+                f"INSERT INTO {table.name} (office_id, {columns}) SELECT 1, {columns} FROM {old}"
+            )
+            connection.exec_driver_sql(f"DROP TABLE {old}")
+        else:
+            connection.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN office_id INTEGER NOT NULL DEFAULT 1")
+            connection.exec_driver_sql(f"CREATE INDEX ix_{table.name}_office_id ON {table.name} (office_id)")
+            if model is not Agent:
+                constraint = next(item for item in table.constraints if item.name and item.name.startswith("uq_"))
+                columns = ", ".join(constraint.columns.keys())
+                connection.exec_driver_sql(f"ALTER TABLE {table.name} DROP CONSTRAINT {constraint.name}")
+                connection.exec_driver_sql(f"ALTER TABLE {table.name} ADD CONSTRAINT {constraint.name} UNIQUE ({columns})")
 
 
 def _backfill_building_years() -> None:
