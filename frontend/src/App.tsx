@@ -13,7 +13,7 @@ export function App() {
           path="/panel"
           element={
             <RequireRole role="agent">
-              <AgentPage />
+              {(session) => <AgentPage name={session.name} officeName={session.office_name} />}
             </RequireRole>
           }
         />
@@ -21,7 +21,7 @@ export function App() {
           path="/admin"
           element={
             <RequireRole role="admin">
-              <AdminPage />
+              {(session) => <AdminPage officeName={session.name} />}
             </RequireRole>
           }
         />

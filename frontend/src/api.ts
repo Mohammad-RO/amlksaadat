@@ -1,5 +1,5 @@
 import { requestJson } from "./http";
-import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role } from "./types";
+import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session } from "./types";
 export { ApiError } from "./http";
 
 const TOKEN_KEY = "amlak_token";
@@ -59,7 +59,7 @@ export async function selectAdminOffice(officeId: number, selectionToken: string
 }
 
 export async function currentSession() {
-  return request<{ role: Role; name: string }>("/auth/me");
+  return request<Session>("/auth/me");
 }
 
 export async function listAgents() {

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.deps import get_current_payload, require_admin, require_agent
-from app.models import Agent, OfficeAdminAccess
+from app.models import Agent, Office, OfficeAdminAccess
 from app.schemas import (
     AdminOfficeSelection,
     AdminOfficeSelectionRequest,
@@ -14,11 +14,13 @@ from app.schemas import (
     OtpLogin,
     OtpOut,
     OtpRequest,
+    SessionOut,
     TokenOut,
 )
 from app.security import OFFICE_SELECTION_ROLE, create_office_selection_token, create_token, decode_token
 from app.services.login_otp import (
     CODE_LIFETIME,
+    OTP_DIGITS,
     RESEND_DELAY,
     OtpRole,
     OtpThrottled,
@@ -54,8 +56,8 @@ def _send_otp(role: OtpRole, body: OtpRequest, request: Request, db: Session) ->
 def _verify_otp(role: OtpRole, body: OtpLogin, db: Session) -> tuple[str, str]:
     phone = _login_phone(body.phone)
     code = to_english_digits(body.code.strip())
-    if not re.fullmatch(r"[0-9]{6}", code):
-        raise HTTPException(status_code=400, detail="کد تأیید باید ۶ رقم باشد.")
+    if not re.fullmatch(rf"[0-9]{{{OTP_DIGITS}}}", code):
+        raise HTTPException(status_code=400, detail="کد تأیید باید ۵ رقم باشد.")
     subject = verify_login_otp(db, role, phone, body.challenge_id, code)
     if subject is None:
         raise HTTPException(status_code=401, detail="کد تأیید نامعتبر یا منقضی شده است.")
@@ -125,10 +127,12 @@ def select_admin_office(body: AdminOfficeSelectionRequest, db: Session = Depends
     return _admin_session(access)
 
 
-@router.get("/me", response_model=TokenOut)
-def me(payload: dict = Depends(get_current_payload), db: Session = Depends(get_db)) -> TokenOut:
+@router.get("/me", response_model=SessionOut)
+def me(payload: dict = Depends(get_current_payload), db: Session = Depends(get_db)) -> SessionOut:
     role = payload.get("role")
     if role == "admin":
-        return TokenOut(token="", role="admin", name=require_admin(payload, db).name)
+        office = require_admin(payload, db)
+        return SessionOut(token="", role="admin", name=office.name, office_name=office.name)
     agent = require_agent(payload, db)
-    return TokenOut(token="", role="agent", name=agent.name)
+    office = db.get(Office, agent.office_id)
+    return SessionOut(token="", role="agent", name=agent.name, office_name=office.name if office else None)

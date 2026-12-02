@@ -78,7 +78,9 @@ class OfficesTest(unittest.TestCase):
     def login_proof(self, phone, role="admin"):
         response = self.client.post(f"/api/auth/{role}/send-otp", json={"phone": phone})
         self.assertEqual(response.status_code, 202)
-        return {"phone": phone, "challenge_id": response.json()["challenge_id"], "code": self.send_sms.call_args.args[1]}
+        code = self.send_sms.call_args.args[1]
+        self.assertRegex(code, r"^[0-9]{5}$")
+        return {"phone": phone, "challenge_id": response.json()["challenge_id"], "code": code}
 
     def verify_admin(self, phone):
         response = self.client.post("/api/auth/admin", json=self.login_proof(phone))

@@ -82,24 +82,33 @@ class AgentOtpTest(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_only_active_number_receives_code_and_otp_can_be_used_once(self):
+        with self.sessions.begin() as db:
+            db.add(Office(id=2, name="Second office"))
+            db.get(Agent, 1).office_id = 2
         disabled = self.send(self.disabled_phone)
         unknown = self.send("09120000003")
         self.assertEqual([disabled.status_code, unknown.status_code], [202, 202])
         self.send_sms.assert_not_called()
-        self.assertEqual(self.login(unknown.json()["challenge_id"], "000000", "09120000003").status_code, 401)
-        challenge = self.send("+۹۸ ۹۱۲ ۰۰۰ ۰۰۰۱")
+        self.assertEqual(self.login(unknown.json()["challenge_id"], "00000", "09120000003").status_code, 401)
+        with patch("app.services.login_otp.secrets.randbelow", return_value=1234):
+            challenge = self.send("+۹۸ ۹۱۲ ۰۰۰ ۰۰۰۱")
         self.assertEqual(challenge.status_code, 202)
         phone, code = self.send_sms.call_args.args
         self.assertEqual(phone, self.phone)
+        self.assertEqual(code, "01234")
         challenge_id = challenge.json()["challenge_id"]
         self.assertNotIn("code", challenge.json())
         with self.sessions() as db:
             self.assertNotEqual(db.get(AgentLoginChallenge, 1).code_digest, code)
+        self.assertEqual(self.login(challenge_id, code + "0").status_code, 400)
         response = self.login(challenge_id, code.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["role"], "agent")
         token = response.json()["token"]
-        self.assertEqual(self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code, 200)
+        session = self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(session.status_code, 200)
+        self.assertEqual(session.json()["name"], "Active agent")
+        self.assertEqual(session.json()["office_name"], "Second office")
         self.assertEqual(self.login(challenge_id, code).status_code, 401)
 
     def test_resend_invalidates_the_previous_challenge_and_new_code_expires(self):
@@ -116,7 +125,7 @@ class AgentOtpTest(unittest.TestCase):
 
     def test_limits_wrong_attempts_and_sms_volume(self):
         challenge, code = self.challenge()
-        wrong_code = "111111" if code == "000000" else "000000"
+        wrong_code = "11111" if code == "00000" else "00000"
         for _ in range(MAX_ATTEMPTS):
             self.assertEqual(self.login(challenge, wrong_code).status_code, 401)
         self.assertEqual(self.login(challenge, code).status_code, 401)
@@ -186,17 +195,17 @@ class SmsTest(unittest.TestCase):
             response = connection.getresponse.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = b'{"return":{"status":200}}'
-            send_login_code("09120000001", "012345")
+            send_login_code("09120000001", "01234")
             connection.request.assert_called_once_with(
                 "POST",
                 "/v1/fake-key/verify/lookup.json",
-                "receptor=09120000001&token=012345&template=agent-login",
+                "receptor=09120000001&token=01234&template=agent-login",
                 {"Content-Type": "application/x-www-form-urlencoded"},
             )
             response.read.return_value = b'{"return":{"status":424}}'
             with self.assertLogs("app.services.sms", level="WARNING") as logs:
                 with self.assertRaises(AppError) as failure:
-                    send_login_code("09120000001", "012345")
+                    send_login_code("09120000001", "01234")
             self.assertEqual(failure.exception.status_code, 502)
             self.assertNotIn("fake-key", str(logs.output))
-            self.assertNotIn("012345", str(logs.output))
+            self.assertNotIn("01234", str(logs.output))

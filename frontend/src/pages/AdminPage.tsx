@@ -9,7 +9,7 @@ import { DivarColleaguesSection } from "./DivarColleaguesSection";
 
 const emptyEdit = { id: 0, name: "", phone: "" };
 
-export function AdminPage() {
+export function AdminPage({ officeName }: { officeName: string }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<"agents" | "divar" | "description">("divar");
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -96,16 +96,13 @@ export function AdminPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <LogoMark className="h-14 w-14 shrink-0" />
-          <div>
-            <h1 className="brand-word text-2xl font-medium text-[#1f8a45]">IranHouseVIP</h1>
-            <p className="mt-1 text-sm text-ink/55">مدیریت هوشمند املاک، سریع‌تر، آسان‌تر</p>
-          </div>
+          <p className="text-sm text-ink/55">مدیریت هوشمند املاک، سریع‌تر، آسان‌تر</p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-2 text-sm text-ink/75">
+          <h1 className="flex items-center gap-2 text-sm font-medium text-ink/75">
             <UserIcon className="h-5 w-5 text-[#1f8a45]" />
-            مدیریت {localStorage.getItem("amlak_name")}
-          </span>
+            مدیریت {officeName}
+          </h1>
           <button
             className="flex items-center gap-2 rounded-full border border-[#d5e6d6] bg-white px-4 py-2 text-sm text-[#1f8a45] shadow-sm"
             onClick={() => {

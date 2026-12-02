@@ -7,6 +7,7 @@ const loginModes = [
   { role: "admin", label: "مدیر دفتر" },
   { role: "agent", label: "مشاور خارج از پنل دیوار" },
 ] as const;
+const otpDigits = 5;
 
 type OtpChallenge = {
   id: string;
@@ -19,7 +20,7 @@ function normalizeCode(value: string) {
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
     .replace(/[^0-9]/g, "")
-    .slice(0, 6);
+    .slice(0, otpDigits);
 }
 
 export function LoginPage() {
@@ -35,7 +36,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState<"send" | "login" | null>(null);
 
   const expiresIn = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
-  const resendIn = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
+  const canResend = challenge !== null && now >= challenge.resendAt;
   const needsOtp = !challenge && !officeSelection;
   const actionLabel = needsOtp ? "دریافت کد پیامکی" : "ورود";
 
@@ -96,7 +97,7 @@ export function LoginPage() {
       await sendCode();
       return;
     }
-    if (challenge && (code.length !== 6 || Date.now() >= challenge.expiresAt)) return;
+    if (challenge && (code.length !== otpDigits || Date.now() >= challenge.expiresAt)) return;
     setBusy("login");
     setError("");
     try {
@@ -196,13 +197,13 @@ export function LoginPage() {
                 اگر شمارهٔ <bdi dir="ltr">{phone}</bdi> ثبت و فعال باشد، کد ورود به آن پیامک می‌شود.
               </p>
               <label className="block text-sm">
-                کد تأیید ۶ رقمی
+                کد تأیید ۵ رقمی
                 <input
                   autoComplete="one-time-code"
                   className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 text-center tracking-widest outline-none focus:border-[#1f8a45]"
                   dir="ltr"
                   inputMode="numeric"
-                  pattern="[0-9]{6}"
+                  pattern={`[0-9]{${otpDigits}}`}
                   value={code}
                   onChange={(event) => {
                     setCode(normalizeCode(event.target.value));
@@ -222,10 +223,10 @@ export function LoginPage() {
                 <button
                   type="button"
                   className="underline disabled:text-ink/50 disabled:no-underline"
-                  disabled={busy !== null || resendIn > 0}
+                  disabled={busy !== null || !canResend}
                   onClick={sendCode}
                 >
-                  {resendIn > 0 ? `ارسال مجدد تا ${resendIn} ثانیه دیگر` : "ارسال مجدد کد"}
+                  ارسال مجدد کد
                 </button>
               </div>
             </div>
@@ -251,7 +252,7 @@ export function LoginPage() {
 
           <button
             type="submit"
-            disabled={busy !== null || (challenge !== null && (expiresIn === 0 || code.length !== 6)) || (officeSelection !== null && !officeId)}
+            disabled={busy !== null || (challenge !== null && (expiresIn === 0 || code.length !== otpDigits)) || (officeSelection !== null && !officeId)}
             className="mt-6 w-full rounded-2xl border border-white/40 bg-[#1f8a45]/75 px-4 py-3 font-medium text-white shadow-[0_10px_28px_rgba(31,138,69,0.28),inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl disabled:opacity-60"
           >
             {busy === "send" ? "در حال ارسال کد..." : busy === "login" ? "در حال بررسی..." : actionLabel}

@@ -56,6 +56,10 @@ class TokenOut(BaseModel):
     name: str
 
 
+class SessionOut(TokenOut):
+    office_name: str | None
+
+
 class AdminOfficeSelection(BaseModel):
     selection_token: str
     offices: list[OfficeChoice]

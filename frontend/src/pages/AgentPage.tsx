@@ -19,9 +19,8 @@ function moneyRange(low: number | null, high: number | null, highFirst = false) 
   return `از ${money.format(first)} تا ${money.format(second)} تومان`;
 }
 
-export function AgentPage() {
+export function AgentPage({ name, officeName }: { name: string; officeName: string | null }) {
   const navigate = useNavigate();
-  const name = localStorage.getItem("amlak_name") || "مشاور";
   const [url, setUrl] = useState("");
   const [items, setItems] = useState<Listing[]>([]);
   const [error, setError] = useState("");
@@ -75,21 +74,23 @@ export function AgentPage() {
 
   return (
     <main className="app-scene min-h-screen px-4 py-8">
-      <header className="mx-auto flex max-w-5xl items-center justify-between gap-4">
+      <header dir="rtl" className="mx-auto flex max-w-5xl items-start justify-between gap-4">
         <div>
           <p className="text-sm text-moss">پنل مشاور</p>
-          <h1 className="text-2xl font-semibold text-pine">{name}</h1>
+          <h1 className="text-2xl font-semibold text-pine">{name || "مشاور"}</h1>
         </div>
-        <button
-          className="rounded-full border border-panel-line bg-white px-4 py-2 text-sm text-pine shadow-sm hover:bg-panel-tint"
-          onClick={() => {
-            clearToken();
-            localStorage.removeItem("amlak_name");
-            navigate("/");
-          }}
-        >
-          خروج
-        </button>
+        <div className="flex min-w-0 flex-col items-end gap-2">
+          {officeName && <p className="wrap-break-word text-left text-sm font-semibold text-pine">{officeName}</p>}
+          <button
+            className="rounded-full border border-panel-line bg-white px-4 py-2 text-sm text-pine shadow-sm hover:bg-panel-tint"
+            onClick={() => {
+              clearToken();
+              navigate("/");
+            }}
+          >
+            خروج
+          </button>
+        </div>
       </header>
 
       <form onSubmit={onSubmit} className="mx-auto mt-8 max-w-5xl rounded-3xl border border-panel-line bg-white p-5 shadow-sm">

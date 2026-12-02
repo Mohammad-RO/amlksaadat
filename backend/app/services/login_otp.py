@@ -13,6 +13,7 @@ from app.security import signing_key
 from app.services.sms import check_login_sms_configured, send_login_code
 
 CODE_LIFETIME = 120
+OTP_DIGITS = 5
 RESEND_DELAY = 60
 MAX_ATTEMPTS = 5
 OtpRole = Literal["agent", "admin"]
@@ -94,7 +95,7 @@ def request_login_otp(db: Session, role: OtpRole, phone: str, client_host: str) 
         if challenge is None:
             challenge = model(**key)
             db.add(challenge)
-        code = f"{secrets.randbelow(1_000_000):06d}"
+        code = f"{secrets.randbelow(10 ** OTP_DIGITS):0{OTP_DIGITS}d}"
         challenge.phone = phone
         challenge.challenge_id = challenge_id
         challenge.code_digest = _code_digest(role, subject, phone, challenge_id, code)

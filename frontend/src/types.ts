@@ -7,6 +7,7 @@ export type AdminOfficeSelection = { selection_token: string; offices: OfficeCho
 export type Session = {
   role: Role;
   name: string;
+  office_name: string | null;
 };
 
 export type Agent = {
