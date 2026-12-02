@@ -1,5 +1,3 @@
-import hashlib
-import hmac
 import os
 import secrets
 import tempfile
@@ -13,6 +11,7 @@ from app.config import DATA_DIR, settings
 
 ALGORITHM = "HS256"
 TOKEN_DAYS = 14
+OFFICE_SELECTION_ROLE = "admin-office-selection"
 
 
 @lru_cache
@@ -48,20 +47,17 @@ def create_token(subject: str, role: str, name: str, *, verified_phone: str | No
     return jwt.encode(payload, signing_key(), algorithm=ALGORITHM)
 
 
+def create_office_selection_token(phone: str) -> str:
+    payload = {
+        "sub": phone,
+        "role": OFFICE_SELECTION_ROLE,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+    }
+    return jwt.encode(payload, signing_key(), algorithm=ALGORITHM)
+
+
 def decode_token(token: str) -> dict:
     try:
         return jwt.decode(token, signing_key(), algorithms=[ALGORITHM])
     except JWTError as exc:
         raise ValueError("نشست معتبر نیست.") from exc
-
-
-def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
-    return f"{salt.hex()}:{digest.hex()}"
-
-
-def password_matches(password: str, stored: str) -> bool:
-    salt, digest = stored.split(":")
-    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 600_000)
-    return hmac.compare_digest(actual, bytes.fromhex(digest))

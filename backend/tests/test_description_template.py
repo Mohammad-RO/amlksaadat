@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.bot.handlers import _send_details
 from app.database import Base, get_db
-from app.models import Agent, Office
+from app.models import Agent, Office, OfficeAdminAccess
 from app.routers.admin import router
 from app.security import create_token
 from app.services.archive import telegram_text_chunks
@@ -28,7 +28,9 @@ class DescriptionTemplateTest(unittest.IsolatedAsyncioTestCase):
         self.session = sessionmaker(bind=engine)
         self.db = self.session(info={"office_id": 1})
         self.addCleanup(self.db.close)
-        self.db.add(Office(id=1, name="Test", username="test", password_hash="unused"))
+        self.db.add(Office(id=1, name="Test", admin_access=[
+            OfficeAdminAccess(id="test-admin-access", phone="09120000004"),
+        ]))
         self.db.commit()
 
         def test_db():
@@ -41,7 +43,8 @@ class DescriptionTemplateTest(unittest.IsolatedAsyncioTestCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.url = "/api/admin/description-template"
-        self.headers = {"Authorization": f"Bearer {create_token('admin', 'admin', 'Admin')}"}
+        token = create_token("test-admin-access", "admin", "Admin", verified_phone="09120000004")
+        self.headers = {"Authorization": f"Bearer {token}"}
 
     def test_only_admin_can_read_or_save_settings(self):
         self.assertEqual(self.client.get(self.url).status_code, 401)

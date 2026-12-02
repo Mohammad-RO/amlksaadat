@@ -1,38 +1,48 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class OfficeCreate(BaseModel):
+PhoneInput = Annotated[str, Field(min_length=1, max_length=32)]
+
+
+class OfficeAdminPhones(BaseModel):
+    admin_phones: list[PhoneInput] = Field(max_length=50)
+
+
+class OfficeCreate(OfficeAdminPhones):
     name: str = Field(min_length=1, max_length=120)
-    username: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=8, max_length=256)
+    admin_phones: list[PhoneInput] = Field(min_length=1, max_length=50)
 
 
-class OfficeOut(BaseModel):
+class OfficeChoice(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
-    username: str
 
 
-class AdminLogin(BaseModel):
+class OfficeOut(OfficeChoice):
+    admin_phones: list[str]
+
+
+class SuperAdminLogin(BaseModel):
     username: str
     password: str
 
 
-class AgentOtpRequest(BaseModel):
-    phone: str = Field(max_length=32)
+class OtpRequest(BaseModel):
+    phone: PhoneInput
 
 
-class AgentOtpOut(BaseModel):
+class OtpOut(BaseModel):
     challenge_id: str
     expires_in: int
     resend_after: int
 
 
-class AgentLogin(AgentOtpRequest):
+class OtpLogin(OtpRequest):
     challenge_id: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
     code: str = Field(max_length=16)
 
@@ -41,6 +51,16 @@ class TokenOut(BaseModel):
     token: str
     role: str
     name: str
+
+
+class AdminOfficeSelection(BaseModel):
+    selection_token: str
+    offices: list[OfficeChoice]
+
+
+class AdminOfficeSelectionRequest(BaseModel):
+    selection_token: str = Field(min_length=1, max_length=2048)
+    office_id: int = Field(gt=0)
 
 
 class AgentCreate(BaseModel):

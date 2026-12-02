@@ -1,59 +1,101 @@
 import unittest
+from contextlib import ExitStack
 from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import settings
 from app.database import Base, _initialize_offices, get_db
+from app.errors import AppError
+from app.main import handle_app_error
 from app.models import DivarConnection, Listing
 from app.routers import admin, auth, offices
+from app.security import create_token
 from app.services.divar_import import OfficeSync, drop_listings_outside
+from app.services.login_otp import RESEND_DELAY
 from app.services.matching import match_listings
 
 
 class OfficesTest(unittest.TestCase):
+    offices_url = "/api/superadmin/offices"
+    first_phone = "09120000101"
+    second_phone = "09120000102"
+
     def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
         engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-        self.addCleanup(engine.dispose)
+        resources.callback(engine.dispose)
         self.sessions = sessionmaker(bind=engine)
         Base.metadata.create_all(engine)
-        with patch.object(settings, "admin_username", "first"), patch.object(settings, "admin_password", "first-test"):
-            with engine.begin() as conn:
-                _initialize_offices(conn)
+        with engine.begin() as conn:
+            _initialize_offices(conn)
 
         def session():
             with self.sessions() as db:
                 yield db
 
         app = FastAPI()
+        app.add_exception_handler(AppError, handle_app_error)
         for router in (admin.router, auth.router, offices.router):
             app.include_router(router, prefix="/api")
         app.dependency_overrides[get_db] = session
-        self.client = TestClient(app)
-        self.addCleanup(self.client.close)
+        self.client = resources.enter_context(TestClient(app))
+        resources.enter_context(patch.object(settings, "secret_key", "test-signing-key"))
+        resources.enter_context(patch.object(settings, "superadmin_password", "test-root"))
+        resources.enter_context(patch.object(settings, "kavenegar_api_key", SecretStr("fake-key")))
+        resources.enter_context(patch.object(settings, "kavenegar_template", "test-login"))
+        self.send_sms = resources.enter_context(patch("app.services.login_otp.send_login_code"))
+        self.clock = 1_800_000_000
+        resources.enter_context(patch("app.services.login_otp.time", side_effect=lambda: self.clock))
 
-    def login(self, username, password, role):
-        response = self.client.post("/api/auth/admin", json={"username": username, "password": password})
+    def superadmin(self):
+        response = self.client.post("/api/auth/superadmin", json={
+            "username": settings.superadmin_username,
+            "password": "test-root",
+        })
         self.assertEqual(response.status_code, 200)
-        result = response.json()
-        self.assertEqual(result["role"], role)
-        return {"Authorization": f"Bearer {result['token']}"}
+        self.assertEqual(response.json()["role"], "superadmin")
+        return self.headers(response.json()["token"])
+
+    def headers(self, token):
+        return {"Authorization": f"Bearer {token}"}
+
+    def update_phones(self, headers, office_id, phones):
+        return self.client.put(f"{self.offices_url}/{office_id}/admin-phones", headers=headers, json={
+            "admin_phones": phones,
+        })
+
+    def login_proof(self, phone, role="admin"):
+        response = self.client.post(f"/api/auth/{role}/send-otp", json={"phone": phone})
+        self.assertEqual(response.status_code, 202)
+        return {"phone": phone, "challenge_id": response.json()["challenge_id"], "code": self.send_sms.call_args.args[1]}
+
+    def verify_admin(self, phone):
+        response = self.client.post("/api/auth/admin", json=self.login_proof(phone))
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def choose_office(self, selection, office_id):
+        return self.client.post("/api/auth/admin/select-office", json={
+            "office_id": office_id, "selection_token": selection["selection_token"],
+        })
 
     def test_two_offices_and_shared_bot(self):
-        path = "/api/superadmin/offices"
-        data = {"name": "Second office", "username": "second", "password": "second-test"}
-        first = self.login("first", "first-test", "admin")
+        path = self.offices_url
+        data = {"name": "Second office", "admin_phones": [self.second_phone]}
+        root = self.superadmin()
+        self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)
+        first = self.headers(self.verify_admin(self.first_phone)["token"])
         self.assertEqual(self.client.post(path, json=data, headers=first).status_code, 403)
-        with patch.object(settings, "superadmin_password", "test-root"):
-            root = self.login(settings.superadmin_username, "test-root", "superadmin")
-            self.assertEqual(self.client.post(path, json=data, headers=root).status_code, 201)
-            self.assertEqual(self.client.post(path, json=data, headers=root).status_code, 409)
-            self.assertEqual(len(self.client.get(path, headers=root).json()), 2)
-        second = self.login("second", "second-test", "admin")
+        self.assertEqual(self.client.post(path, json=data, headers=root).status_code, 201)
+        self.assertEqual(len(self.client.get(path, headers=root).json()), 2)
+        second = self.headers(self.verify_admin(self.second_phone)["token"])
         self.assertEqual(self.client.get("/api/auth/me", headers=second).json()["name"], data["name"])
         self.assertEqual(self.client.get(path, headers=second).status_code, 403)
         agent_ids = []
@@ -85,6 +127,75 @@ class OfficesTest(unittest.TestCase):
         with self.sessions() as db:
             self.assertEqual([row.office_id for row in match_listings(db)], [1])
             self.assertEqual(db.get(DivarConnection, 1).posts_url, "office one link")
+
+    def test_create_office_with_multiple_admin_phones(self):
+        root = self.superadmin()
+        response = self.client.post(self.offices_url, headers=root, json={"name": "Missing", "admin_phones": []})
+        self.assertEqual(response.status_code, 422)
+        response = self.client.post(self.offices_url, headers=root, json={
+            "name": "Shared office",
+            "admin_phones": [self.first_phone, "+۹۸ ۹۱۲ ۰۰۰ ۰۱۰۱", self.second_phone],
+        })
+        self.assertEqual(response.status_code, 201)
+        office = response.json()
+        self.assertEqual(office["admin_phones"], [self.first_phone, self.second_phone])
+        self.assertNotIn("username", office)
+        invalid = self.update_phones(root, office["id"], ["123"])
+        self.assertEqual(invalid.status_code, 400)
+        for phone in office["admin_phones"]:
+            self.assertEqual(self.verify_admin(phone)["name"], "Shared office")
+
+    def test_shared_phone_selects_only_allowed_office_after_one_code(self):
+        root = self.superadmin()
+        self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)
+        second = self.client.post(self.offices_url, headers=root, json={
+            "name": "Second", "admin_phones": [self.first_phone],
+        }).json()
+        other = self.client.post(self.offices_url, headers=root, json={
+            "name": "Other", "admin_phones": [self.second_phone],
+        }).json()
+        proof = self.login_proof(self.first_phone)
+        response = self.client.post("/api/auth/admin", json=proof)
+        self.assertEqual(response.status_code, 200)
+        choice = response.json()
+        self.assertNotIn("token", choice)
+        self.assertEqual([office["id"] for office in choice["offices"]], [1, second["id"]])
+        self.send_sms.assert_called_once()
+        self.assertEqual(self.client.post("/api/auth/admin", json=proof).status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/agents", headers=self.headers(choice["selection_token"])).status_code, 403)
+        self.assertEqual(self.choose_office(choice, other["id"]).status_code, 403)
+        first_login = self.choose_office(choice, 1)
+        second_login = self.choose_office(choice, second["id"])
+        self.assertEqual(first_login.status_code, 200)
+        self.assertEqual(second_login.status_code, 200)
+        first_headers = self.headers(first_login.json()["token"])
+        second_headers = self.headers(second_login.json()["token"])
+        self.assertEqual(self.client.get("/api/auth/me", headers=second_headers).json()["name"], "Second")
+        self.assertEqual(self.update_phones(root, 1, []).status_code, 200)
+        self.assertEqual(self.choose_office(choice, 1).status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/agents", headers=first_headers).status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/agents", headers=second_headers).status_code, 200)
+        self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/agents", headers=first_headers).status_code, 401)
+
+    def test_password_only_and_agent_otp_cannot_grant_admin_access(self):
+        root = self.superadmin()
+        unknown = self.client.post("/api/auth/admin/send-otp", json={"phone": self.first_phone})
+        self.assertEqual(unknown.status_code, 202)
+        self.send_sms.assert_not_called()
+        self.assertEqual(self.client.post("/api/auth/admin", json={"username": "admin", "password": "admin123"}).status_code, 422)
+        legacy = self.headers(create_token("1", "admin", "Old office"))
+        self.assertEqual(self.client.get("/api/admin/agents", headers=legacy).status_code, 401)
+        self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)
+        self.clock += RESEND_DELAY
+        admin_headers = self.headers(self.verify_admin(self.first_phone)["token"])
+        self.assertEqual(self.client.post("/api/admin/agents", headers=admin_headers, json={
+            "name": "Agent with the same phone", "phone": self.first_phone,
+        }).status_code, 201)
+        self.clock += RESEND_DELAY
+        agent_proof = self.login_proof(self.first_phone, role="agent")
+        self.assertEqual(self.client.post("/api/auth/admin", json=agent_proof).status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/agent", json=agent_proof).status_code, 200)
 
     def test_sync_actions_only_affect_the_selected_office(self):
         from app.services.divar_import import office_sync

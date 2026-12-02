@@ -15,10 +15,10 @@ from app.config import settings
 from app.database import Base, get_db
 from app.errors import AppError
 from app.main import handle_app_error
-from app.models import Agent, AgentLoginChallenge, Office
+from app.models import Agent, AgentLoginChallenge, Office, OfficeAdminAccess
 from app.routers import admin, auth
 from app.security import create_token
-from app.services.agent_otp import CODE_LIFETIME, MAX_ATTEMPTS, RESEND_DELAY
+from app.services.login_otp import CODE_LIFETIME, MAX_ATTEMPTS, RESEND_DELAY
 from app.services.sms import send_login_code
 
 
@@ -37,7 +37,9 @@ class AgentOtpTest(unittest.TestCase):
         Base.metadata.create_all(engine)
         self.sessions = sessionmaker(bind=engine)
         with self.sessions.begin() as db:
-            db.add(Office(id=1, name="Test office", username="test", password_hash="unused"))
+            db.add(Office(id=1, name="Test office", admin_access=[
+                OfficeAdminAccess(id="test-admin-access", phone="09120000004"),
+            ]))
             db.add_all([
                 Agent(id=1, name="Active agent", phone=self.phone, office_id=1),
                 Agent(id=2, name="Disabled agent", phone=self.disabled_phone, office_id=1, is_active=False),
@@ -56,9 +58,9 @@ class AgentOtpTest(unittest.TestCase):
         resources.enter_context(patch.object(settings, "secret_key", "test-signing-key"))
         resources.enter_context(patch.object(settings, "kavenegar_api_key", SecretStr("fake-key")))
         resources.enter_context(patch.object(settings, "kavenegar_template", "agent-login"))
-        self.send_sms = resources.enter_context(patch("app.services.agent_otp.send_login_code"))
+        self.send_sms = resources.enter_context(patch("app.services.login_otp.send_login_code"))
         self.clock = 1_800_000_000
-        resources.enter_context(patch("app.services.agent_otp.time", side_effect=lambda: self.clock))
+        resources.enter_context(patch("app.services.login_otp.time", side_effect=lambda: self.clock))
 
     def send(self, phone=None):
         return self.client.post(self.send_url, json={"phone": phone or self.phone})
@@ -151,7 +153,8 @@ class AgentOtpTest(unittest.TestCase):
 
     def test_deactivating_and_reactivating_cancels_the_pending_code(self):
         challenge, code = self.challenge()
-        headers = {"Authorization": f"Bearer {create_token('1', 'admin', 'Test office')}"}
+        token = create_token("test-admin-access", "admin", "Test office", verified_phone="09120000004")
+        headers = {"Authorization": f"Bearer {token}"}
         for active in (False, True):
             response = self.client.patch("/api/admin/agents/1", headers=headers, json={"is_active": active})
             self.assertEqual(response.status_code, 200)

@@ -1,6 +1,8 @@
 export type Role = "superadmin" | "admin" | "agent";
 
-export type Office = { id: number; name: string; username: string };
+export type OfficeChoice = { id: number; name: string };
+export type Office = OfficeChoice & { admin_phones: string[] };
+export type AdminOfficeSelection = { selection_token: string; offices: OfficeChoice[] };
 
 export type Session = {
   role: Role;

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Agent, Office
+from app.models import Agent, Office, OfficeAdminAccess
 from app.security import decode_token, local_secret
 
 bearer = HTTPBearer(auto_error=False)
@@ -26,16 +26,14 @@ def get_current_payload(
 def require_admin(payload: dict = Depends(get_current_payload), db: Session = Depends(get_db)) -> Office:
     if payload.get("role") != "admin":
         raise HTTPException(status_code=403, detail="دسترسی ادمین لازم است.")
-    subject = payload.get("sub", "")
-    if subject == "admin":  # Sessions issued before offices were introduced.
-        subject = "1"
-    if not subject.isascii() or not subject.isdecimal():
-        raise HTTPException(status_code=401, detail="نشست معتبر نیست.")
-    office = db.get(Office, int(subject))
-    if office is None:
-        raise HTTPException(status_code=401, detail="دفتر پیدا نشد.")
-    db.info["office_id"] = office.id
-    return office
+    phone = payload.get("verified_phone")
+    if not phone:
+        raise HTTPException(status_code=401, detail="با کد پیامکی وارد شوید.")
+    access = db.get(OfficeAdminAccess, payload.get("sub", ""))
+    if access is None or access.phone != phone or access.office is None:
+        raise HTTPException(status_code=401, detail="دسترسی این شماره به دفتر فعال نیست.")
+    db.info["office_id"] = access.office_id
+    return access.office
 
 
 def require_superadmin(payload: dict = Depends(get_current_payload)) -> None:

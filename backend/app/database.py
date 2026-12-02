@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from contextlib import contextmanager
 
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -31,6 +32,15 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def write_transaction(db: Session):
+    with db.begin():
+        # SQLite has no SELECT FOR UPDATE. Lock writers before reading rows to update.
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        yield
 
 
 def _ensure_column(connection, table: str, name: str, ddl: str) -> None:
@@ -96,13 +106,10 @@ def init_db() -> None:
 
 def _initialize_offices(connection) -> None:
     from app.models import Agent, DivarColleague, Listing, Office
-    from app.security import hash_password
 
     offices = Office.__table__
     if connection.execute(select(offices.c.id).where(offices.c.id == 1)).scalar_one_or_none() is None:
-        connection.execute(offices.insert().values(
-            name="املاک سعادت‌آباد", username=settings.admin_username, password_hash=hash_password(settings.admin_password)
-        ))
+        connection.execute(offices.insert().values(name="املاک سعادت‌آباد"))
     for model in (Agent, Listing, DivarColleague):
         table = model.__table__
         if "office_id" in {column["name"] for column in inspect(connection).get_columns(table.name)}:

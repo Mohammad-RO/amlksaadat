@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -16,8 +17,26 @@ class Office(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    username: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    # Existing databases require these two columns. They are unused by authentication.
+    _legacy_username: Mapped[str] = mapped_column("username", String(120), unique=True, default=lambda: uuid4().hex)
+    _legacy_password_hash: Mapped[str] = mapped_column("password_hash", Text, default="")
+    admin_access: Mapped[list["OfficeAdminAccess"]] = relationship(
+        cascade="all, delete-orphan", order_by="OfficeAdminAccess.phone",
+    )
+
+    @property
+    def admin_phones(self) -> list[str]:
+        return [access.phone for access in self.admin_access]
+
+
+class OfficeAdminAccess(Base):
+    __tablename__ = "office_admin_access"
+    __table_args__ = (UniqueConstraint("office_id", "phone"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), nullable=False)
+    phone: Mapped[str] = mapped_column(String(11), index=True, nullable=False)
+    office: Mapped[Office] = relationship(viewonly=True)
 
 
 class Agent(Base):
@@ -36,18 +55,27 @@ class Agent(Base):
     listings: Mapped[list["Listing"]] = relationship(back_populates="agent")
 
 
-class AgentLoginChallenge(Base):
-    __tablename__ = "agent_login_challenges"
-
-    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
-    phone: Mapped[str] = mapped_column(String(11), nullable=False)
+class LoginChallengeFields:
     challenge_id: Mapped[str] = mapped_column(String(32), nullable=False)
     code_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
     attempts_left: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
-class AgentOtpLimit(Base):
+class AgentLoginChallenge(LoginChallengeFields, Base):
+    __tablename__ = "agent_login_challenges"
+
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    phone: Mapped[str] = mapped_column(String(11), nullable=False)
+
+
+class AdminLoginChallenge(LoginChallengeFields, Base):
+    __tablename__ = "admin_login_challenges"
+
+    phone: Mapped[str] = mapped_column(String(11), primary_key=True)
+
+
+class OtpSendLimit(Base):
     __tablename__ = "agent_otp_limits"
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)

@@ -1,6 +1,7 @@
-import type { Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Office, Role } from "./types";
+import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Office, Role } from "./types";
 
 const TOKEN_KEY = "amlak_token";
+type LoginSession = { token: string; role: Role; name: string };
 
 export class ApiError extends Error {
   constructor(message: string, readonly retryAfter = 0) {
@@ -35,8 +36,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export async function loginAdmin(username: string, password: string) {
-  const data = await request<{ token: string; role: Role; name: string }>("/auth/admin", {
+export async function loginSuperadmin(username: string, password: string) {
+  const data = await request<LoginSession>("/auth/superadmin", {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
@@ -44,17 +45,35 @@ export async function loginAdmin(username: string, password: string) {
   return data;
 }
 
-export function sendAgentOtp(phone: string) {
-  return request<{ challenge_id: string; expires_in: number; resend_after: number }>("/auth/agent/send-otp", {
+export function sendLoginOtp(role: "agent" | "admin", phone: string) {
+  return request<{ challenge_id: string; expires_in: number; resend_after: number }>(`/auth/${role}/send-otp`, {
     method: "POST",
     body: JSON.stringify({ phone }),
   });
 }
 
 export async function loginAgent(phone: string, challengeId: string, code: string) {
-  const data = await request<{ token: string; role: Role; name: string }>("/auth/agent", {
+  const data = await request<LoginSession>("/auth/agent", {
     method: "POST",
     body: JSON.stringify({ phone, challenge_id: challengeId, code }),
+  });
+  saveToken(data.token);
+  return data;
+}
+
+export async function loginAdmin(phone: string, challengeId: string, code: string) {
+  const data = await request<LoginSession | AdminOfficeSelection>("/auth/admin", {
+    method: "POST",
+    body: JSON.stringify({ phone, challenge_id: challengeId, code }),
+  });
+  if ("token" in data) saveToken(data.token);
+  return data;
+}
+
+export async function selectAdminOffice(officeId: number, selectionToken: string) {
+  const data = await request<LoginSession>("/auth/admin/select-office", {
+    method: "POST",
+    body: JSON.stringify({ office_id: officeId, selection_token: selectionToken }),
   });
   saveToken(data.token);
   return data;
@@ -68,10 +87,17 @@ export function listOffices() {
   return request<Office[]>("/superadmin/offices");
 }
 
-export function createOffice(name: string, username: string, password: string) {
+export function createOffice(name: string, adminPhones: string[]) {
   return request<Office>("/superadmin/offices", {
     method: "POST",
-    body: JSON.stringify({ name, username, password }),
+    body: JSON.stringify({ name, admin_phones: adminPhones }),
+  });
+}
+
+export function updateOfficeAdminPhones(officeId: number, adminPhones: string[]) {
+  return request<Office>(`/superadmin/offices/${officeId}/admin-phones`, {
+    method: "PUT",
+    body: JSON.stringify({ admin_phones: adminPhones }),
   });
 }
 

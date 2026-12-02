@@ -1,6 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, loginAdmin, loginAgent, sendAgentOtp } from "../api";
+import { ApiError, loginAdmin, loginAgent, loginSuperadmin, selectAdminOffice, sendLoginOtp } from "../api";
+import type { AdminOfficeSelection, Role } from "../types";
+
+const loginModes = [
+  { role: "admin", label: "مدیر دفتر" },
+  { role: "agent", label: "مشاور خارج از پنل دیوار" },
+  { role: "superadmin", label: "سوپرادمین" },
+] as const;
 
 type OtpChallenge = {
   id: string;
@@ -18,10 +25,12 @@ function normalizeCode(value: string) {
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"agent" | "admin">("admin");
+  const [mode, setMode] = useState<Role>("admin");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+  const [officeSelection, setOfficeSelection] = useState<AdminOfficeSelection | null>(null);
+  const [officeId, setOfficeId] = useState("");
   const [now, setNow] = useState(Date.now);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +39,8 @@ export function LoginPage() {
 
   const expiresIn = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
   const resendIn = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
-  const actionLabel = mode === "agent" && !challenge ? "دریافت کد پیامکی" : "ورود";
+  const needsOtp = mode !== "superadmin" && !challenge && !officeSelection;
+  const actionLabel = needsOtp ? "دریافت کد پیامکی" : "ورود";
 
   useEffect(() => {
     if (!challenge) return;
@@ -47,6 +57,8 @@ export function LoginPage() {
     setChallenge(null);
     setCode("");
     setError("");
+    setOfficeSelection(null);
+    setOfficeId("");
   }
 
   function switchMode(nextMode: typeof mode) {
@@ -56,10 +68,11 @@ export function LoginPage() {
   }
 
   async function sendCode() {
+    if (mode === "superadmin") return;
     setBusy("send");
     setError("");
     try {
-      const result = await sendAgentOtp(phone);
+      const result = await sendLoginOtp(mode, phone);
       const receivedAt = Date.now();
       setNow(receivedAt);
       setChallenge({
@@ -83,7 +96,7 @@ export function LoginPage() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (mode === "agent" && !challenge) {
+    if (needsOtp) {
       await sendCode();
       return;
     }
@@ -91,12 +104,24 @@ export function LoginPage() {
     setBusy("login");
     setError("");
     try {
-      if (mode === "agent" && challenge) {
+      if (officeSelection) {
+        await selectAdminOffice(Number(officeId), officeSelection.selection_token);
+        navigate("/admin");
+      } else if (mode === "admin" && challenge) {
+        const result = await loginAdmin(phone, challenge.id, code);
+        if ("selection_token" in result) {
+          setOfficeSelection(result);
+          setChallenge(null);
+          setCode("");
+        } else {
+          navigate("/admin");
+        }
+      } else if (mode === "agent" && challenge) {
         await loginAgent(phone, challenge.id, code);
         navigate("/panel");
-      } else {
-        const session = await loginAdmin(username, password);
-        navigate(session.role === "superadmin" ? "/superadmin" : "/admin");
+      } else if (mode === "superadmin") {
+        await loginSuperadmin(username, password);
+        navigate("/superadmin");
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود انجام نشد.");
@@ -136,25 +161,43 @@ export function LoginPage() {
         >
           <h2 className="text-center text-2xl font-semibold">ورود به سامانه</h2>
           <div className="mt-6 flex rounded-full bg-white/50 p-1 text-sm">
-            <button
-              type="button"
-              disabled={busy !== null}
-              className={`flex-1 rounded-full px-3 py-2 ${mode === "admin" ? "bg-pine text-white" : "text-ink/70"}`}
-              onClick={() => switchMode("admin")}
-            >
-              ادمین
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              className={`flex-1 rounded-full px-2 py-2 leading-5 ${mode === "agent" ? "bg-pine text-white" : "text-ink/70"}`}
-              onClick={() => switchMode("agent")}
-            >
-              مشاور خارج از پنل دیوار
-            </button>
+            {loginModes.map(({ role, label }) => (
+              <button
+                key={role}
+                type="button"
+                aria-pressed={mode === role}
+                disabled={busy !== null}
+                className={`flex-1 rounded-full px-2 py-2 leading-5 ${mode === role ? "bg-pine text-white" : "text-ink/70"}`}
+                onClick={() => switchMode(role)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
-          {mode === "agent" && challenge ? (
+          {officeSelection ? (
+            <div className="mt-6 space-y-4">
+              <label className="block text-sm">
+                دفتر املاک
+                <select
+                  className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 outline-none focus:border-[#1f8a45]"
+                  value={officeId}
+                  onChange={(event) => {
+                    setOfficeId(event.target.value);
+                    setError("");
+                  }}
+                  disabled={busy !== null}
+                  required
+                >
+                  <option value="" disabled>دفتر موردنظر را انتخاب کنید</option>
+                  {officeSelection.offices.map((office) => <option key={office.id} value={office.id}>{office.name}</option>)}
+                </select>
+              </label>
+              <button type="button" className="text-sm text-pine underline" disabled={busy !== null} onClick={resetChallenge}>
+                بازگشت به ورود با شماره
+              </button>
+            </div>
+          ) : challenge ? (
             <div className="mt-6 space-y-4">
               <p className="text-sm leading-7 text-ink/70">
                 اگر شمارهٔ <bdi dir="ltr">{phone}</bdi> ثبت و فعال باشد، کد ورود به آن پیامک می‌شود.
@@ -193,7 +236,7 @@ export function LoginPage() {
                 </button>
               </div>
             </div>
-          ) : mode === "agent" ? (
+          ) : needsOtp ? (
             <label className="mt-6 block text-sm">
               شماره موبایل
               <input
@@ -216,6 +259,7 @@ export function LoginPage() {
                 <input
                   className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
                   value={username}
+                  autoComplete="username"
                   onChange={(event) => setUsername(event.target.value)}
                   required
                 />
@@ -224,6 +268,7 @@ export function LoginPage() {
                 رمز عبور
                 <input
                   type="password"
+                  autoComplete="current-password"
                   className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
@@ -237,13 +282,17 @@ export function LoginPage() {
 
           <button
             type="submit"
-            disabled={busy !== null || (challenge !== null && (expiresIn === 0 || code.length !== 6))}
+            disabled={busy !== null || (challenge !== null && (expiresIn === 0 || code.length !== 6)) || (officeSelection !== null && !officeId)}
             className="mt-6 w-full rounded-2xl border border-white/40 bg-[#1f8a45]/75 px-4 py-3 font-medium text-white shadow-[0_10px_28px_rgba(31,138,69,0.28),inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl disabled:opacity-60"
           >
             {busy === "send" ? "در حال ارسال کد..." : busy === "login" ? "در حال بررسی..." : actionLabel}
           </button>
-          {mode === "agent" && !challenge && (
-            <p className="mt-4 text-sm leading-7 text-ink/60">شماره‌ای را وارد کنید که مدیر دفتر ثبت و فعال کرده است.</p>
+          {needsOtp && (
+            <p className="mt-4 text-sm leading-7 text-ink/60">
+              {mode === "admin"
+                ? "شماره‌ای را وارد کنید که سوپرادمین برای مدیریت دفتر ثبت کرده است."
+                : "شماره‌ای را وارد کنید که مدیر دفتر ثبت و فعال کرده است."}
+            </p>
           )}
         </form>
       </section>

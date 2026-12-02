@@ -16,8 +16,6 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{(DATA_DIR / 'amlak.db').as_posix()}"
     secret_key: str = "change-this-secret"
-    admin_username: str = "admin"
-    admin_password: str = "admin123"
     superadmin_username: str = "superadmin"
     superadmin_password: str = ""
     kavenegar_api_key: SecretStr = SecretStr("")
