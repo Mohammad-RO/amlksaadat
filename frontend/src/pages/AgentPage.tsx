@@ -73,13 +73,13 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
   }
 
   return (
-    <main className="app-scene min-h-screen px-4 py-8">
+    <main className="app-scene min-h-dvh px-4 py-5 sm:py-8">
       <header dir="rtl" className="mx-auto flex max-w-5xl items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-sm text-moss">پنل مشاور</p>
-          <h1 className="text-2xl font-semibold text-pine">{name || "مشاور"}</h1>
+          <h1 className="text-xl font-semibold text-pine sm:text-2xl">{name || "مشاور"}</h1>
         </div>
-        <div className="flex min-w-0 flex-col items-end gap-2">
+        <div className="flex min-w-0 max-w-[50%] flex-col items-end gap-2">
           {officeName && <p className="wrap-break-word text-left text-sm font-semibold text-pine">{officeName}</p>}
           <button
             className="rounded-full border border-panel-line bg-white px-4 py-2 text-sm text-pine shadow-sm hover:bg-panel-tint"
@@ -93,12 +93,14 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
         </div>
       </header>
 
-      <form onSubmit={onSubmit} className="mx-auto mt-8 max-w-5xl rounded-3xl border border-panel-line bg-white p-5 shadow-sm">
+      <form onSubmit={onSubmit} className="mx-auto mt-6 max-w-5xl rounded-3xl border border-panel-line bg-white p-4 shadow-sm sm:mt-8 sm:p-5">
         <label className="block text-sm font-medium">
           لینک آگهی دیوار
           <input
             className="mt-2 w-full rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
             placeholder="https://divar.ir/v/..."
+            dir="ltr"
+            inputMode="url"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             required
@@ -107,7 +109,7 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
         <button
           type="submit"
           disabled={busy}
-          className="mt-4 rounded-full bg-pine px-5 py-3 text-sm text-white hover:bg-pine-dark disabled:opacity-60"
+          className="mt-4 w-full rounded-full bg-pine px-5 py-3 text-sm text-white hover:bg-pine-dark disabled:opacity-60 sm:w-auto"
         >
           {busy ? "در حال خواندن دیوار..." : "ثبت آگهی"}
         </button>
@@ -135,12 +137,12 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
                 <article key={item.id} className="overflow-hidden rounded-3xl border border-panel-line bg-white shadow-sm">
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 px-5 py-4 text-right hover:bg-panel-tint"
+                    className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-4 text-right hover:bg-panel-tint sm:flex sm:gap-3 sm:px-5"
                     aria-expanded={open}
                     onClick={() => toggle(item.id)}
                   >
                     <h3 className="min-w-0 flex-1 font-semibold leading-7">{item.title}</h3>
-                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    <span className="col-start-1 row-start-2 flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
                       {item.deal_type && (
                         <span className="rounded-full bg-panel-tint px-3 py-1 text-xs text-pine">{item.deal_type}</span>
                       )}
@@ -151,7 +153,7 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
                     <svg
                       viewBox="0 0 20 20"
                       aria-hidden="true"
-                      className={`h-5 w-5 shrink-0 text-moss transition-transform ${open ? "rotate-180" : ""}`}
+                      className={`col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-moss transition-transform ${open ? "rotate-180" : ""}`}
                     >
                       <path
                         d="M5 7.5 10 12.5 15 7.5"
@@ -164,7 +166,7 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
                     </svg>
                   </button>
                   {open && (
-                    <div className="border-t border-panel-line px-5 py-4">
+                    <div className="border-t border-panel-line px-4 py-4 sm:px-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-sm text-ink/60">{item.created_at_jalali}</p>
                         <span className="rounded-full bg-panel-tint px-3 py-1 text-sm text-pine">کد {item.unique_code}</span>
@@ -190,11 +192,11 @@ export function AgentPage({ name, officeName }: { name: string; officeName: stri
                         )}
                         <div className="rounded-2xl bg-panel-tint px-3 py-2">خواب: {item.bedrooms ?? "نامشخص"}</div>
                       </dl>
-                      <pre className="mt-4 whitespace-pre-wrap rounded-2xl bg-panel-tint px-4 py-3 text-sm leading-7">
+                      <pre className="mt-4 whitespace-pre-wrap wrap-anywhere rounded-2xl bg-panel-tint px-4 py-3 font-sans text-sm leading-7">
                         {item.structured_text}
                       </pre>
                       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-                        <a className="text-pine underline" href={item.divar_url} target="_blank" rel="noreferrer">
+                        <a className="touch-link text-pine underline" href={item.divar_url} target="_blank" rel="noreferrer">
                           لینک دیوار
                         </a>
                         <span className="text-ink/50">{item.image_count} عکس</span>

@@ -62,7 +62,7 @@ export function DescriptionTemplateSection() {
   }
 
   return (
-    <section className="mt-6 rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)]">
+    <section className="mt-6 min-w-0 rounded-[28px] bg-white p-4 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:p-5">
       {template ? (
         <form aria-label="تنظیم قالب توضیحات" onSubmit={onSave} className="space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
@@ -71,7 +71,7 @@ export function DescriptionTemplateSection() {
                 type="checkbox"
                 role="switch"
                 aria-describedby="description-template-help"
-                className="h-5 w-5 accent-[#1f8a45]"
+                className="h-5 w-5 shrink-0 accent-[#1f8a45]"
                 checked={enabled}
                 onChange={(event) => void onToggle(event.target.checked)}
               />
@@ -100,7 +100,7 @@ export function DescriptionTemplateSection() {
                 <button
                   type="submit"
                   disabled={!promptChanged || saving}
-                  className="rounded-full bg-[#1f8a45] px-5 py-2.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-full bg-[#1f8a45] px-5 py-2.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >
                   ذخیره تغییرات
                 </button>

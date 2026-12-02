@@ -18,7 +18,7 @@ function PhoneBoxes({ phones, disabled, onRemove }: {
   return (
     <ul aria-label="شماره‌های مدیران" className="flex flex-wrap gap-2 text-sm text-ink">
       {phones.map((phone) => (
-        <li key={phone} className="flex items-center gap-3 rounded-md border border-line bg-panel-tint px-3 py-2">
+        <li key={phone} className="flex max-w-full items-center gap-3 rounded-md border border-line bg-panel-tint px-3 py-2">
           <bdi dir="ltr">{phone}</bdi>
           {onRemove && (
             <button type="button" disabled={disabled} aria-label={`حذف شماره ${phone}`} className="text-danger underline disabled:opacity-50" onClick={() => onRemove(phone)}>
@@ -60,12 +60,12 @@ function OfficePhoneField({ phones, disabled, onChange }: {
   return (
     <div className="space-y-2">
       <label htmlFor={inputId} className="block">شماره موبایل مدیران</label>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           ref={input}
           id={inputId}
           name="pending_phone"
-          className={`${inputStyle} min-w-40 flex-1`}
+          className={`${inputStyle} sm:flex-1`}
           type="tel"
           dir="ltr"
           autoComplete="off"
@@ -86,7 +86,7 @@ function OfficePhoneField({ phones, disabled, onChange }: {
             }
           }}
         />
-        <button type="button" disabled={disabled} className="rounded-full border border-line px-4 py-3 text-sm text-pine disabled:opacity-50" onClick={addPhone}>
+        <button type="button" disabled={disabled} className="shrink-0 rounded-full border border-line px-4 py-3 text-sm text-pine disabled:opacity-50" onClick={addPhone}>
           اضافه کردن
         </button>
       </div>
@@ -189,13 +189,13 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   return (
-    <main className="app-scene min-h-screen px-4 py-8" dir="rtl">
+    <main className="app-scene min-h-dvh px-4 py-5 sm:py-8" dir="rtl">
       <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex items-center justify-between">
+        <header className="flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold text-pine">مدیریت سامانه</h1>
           <button className="rounded-full border border-line bg-white px-5 py-2 disabled:opacity-50" onClick={logout} disabled={saving || signingOut}>خروج</button>
         </header>
-        <section className="rounded-3xl bg-white p-6 shadow-sm">
+        <section className="min-w-0 rounded-3xl bg-white p-4 shadow-sm sm:p-6">
           <h2 className="mb-4 text-lg font-semibold">ایجاد دفتر املاک</h2>
           <form onSubmit={submit} className="grid gap-4">
             <label>نام دفتر<input name="name" className={`mt-2 ${inputStyle}`} maxLength={120} readOnly={saving} required /></label>
@@ -207,15 +207,15 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                 setError("");
               }}
             />
-            <button disabled={saving || loading} className="justify-self-start rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50">ایجاد دفتر</button>
+            <button disabled={saving || loading} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50 sm:justify-self-start">ایجاد دفتر</button>
           </form>
           {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
           {notice && <p role="status" className="mt-4 text-pine">{notice}</p>}
         </section>
-        <details className="group rounded-3xl bg-white p-6 shadow-sm">
+        <details className="group min-w-0 rounded-3xl bg-white p-4 shadow-sm sm:p-6">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-lg font-semibold [&::-webkit-details-marker]:hidden">
             دفترهای املاک
-            <ChevronIcon className="h-5 w-5 rotate-180 text-pine transition-transform group-open:rotate-0" />
+            <ChevronIcon className="h-5 w-5 shrink-0 rotate-180 text-pine transition-transform group-open:rotate-0" />
           </summary>
           <div className="mt-4">
             {loading ? <p>در حال خواندن دفترها…</p> : (
@@ -223,7 +223,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                 {offices.map((office) => (
                   <li key={office.id} className="py-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-2">
+                      <div className="min-w-0 space-y-2">
                         <h3 className="font-medium">{office.name}</h3>
                         {editingOfficeId !== office.id && (office.admin_phones.length > 0
                           ? <PhoneBoxes phones={office.admin_phones} />
@@ -253,7 +253,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                             setEditError("");
                           }}
                         />
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <button disabled={saving} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50">ذخیره شماره‌ها</button>
                           <button type="button" disabled={saving} className="rounded-full border border-line px-5 py-2" onClick={() => setEditingOfficeId(null)}>انصراف</button>
                         </div>

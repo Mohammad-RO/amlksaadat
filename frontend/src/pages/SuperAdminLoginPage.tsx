@@ -27,7 +27,7 @@ export function SuperAdminLoginPage({ onLogin }: { onLogin: () => void }) {
   }
 
   return (
-    <main dir="rtl" className="grid min-h-screen place-items-center bg-slate-950 px-4 py-10 text-slate-100 [background-image:radial-gradient(ellipse_at_top_right,#203654,transparent_64%)]">
+    <main dir="rtl" className="grid min-h-dvh place-items-center bg-slate-950 px-4 py-6 text-slate-100 [background-image:radial-gradient(ellipse_at_top_right,#203654,transparent_64%)] sm:py-10">
       <section className="w-full max-w-md rounded-xl border border-slate-700 bg-[#131e31] p-6 shadow-2xl sm:p-8">
         <h1 className="text-2xl font-bold">ورود به مدیریت سامانه</h1>
         <form className="mt-7 space-y-4" onSubmit={submit}>

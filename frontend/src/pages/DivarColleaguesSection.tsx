@@ -167,7 +167,7 @@ function SyncReportBody({ report, note }: { report: DivarSyncReport | null; note
 }
 
 function LockedLink() {
-  return <div className="h-9 min-w-[12rem] flex-1 rounded-full bg-[#e7ece8]" />;
+  return <div className="col-span-2 h-11 min-w-0 w-full rounded-full bg-[#e7ece8] sm:h-9 sm:w-auto sm:flex-1" />;
 }
 
 export function DivarColleaguesSection() {
@@ -427,7 +427,7 @@ export function DivarColleaguesSection() {
         </button>
         {linksOpen && (
           <div className="space-y-3 border-t border-[#e5eee6] px-4 py-3">
-            <form onSubmit={onSave} className="flex flex-wrap items-center gap-3">
+            <form onSubmit={onSave} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-3 sm:flex sm:flex-wrap">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef7f0] text-[#1f8a45]">
                 <HouseIcon className="h-4 w-4" />
               </span>
@@ -439,7 +439,9 @@ export function DivarColleaguesSection() {
                 <LockedLink />
               ) : (
                 <input
-                  className="h-9 min-w-[12rem] flex-1 rounded-full border border-[#d5e6d6] bg-white px-4 text-sm outline-none focus:border-[#1f8a45]"
+                  className="col-span-2 h-11 min-w-0 w-full rounded-full border border-[#d5e6d6] bg-white px-4 text-sm outline-none focus:border-[#1f8a45] sm:h-9 sm:w-auto sm:flex-1"
+                  aria-label="لینک لیست مشاوران دیوار"
+                  inputMode="url"
                   dir="ltr"
                   placeholder={PLACEHOLDER}
                   value={url}
@@ -450,7 +452,7 @@ export function DivarColleaguesSection() {
               {locked ? (
                 <button
                   type="button"
-                  className="flex items-center gap-1.5 rounded-full border border-[#1f8a45] px-3 py-1.5 text-sm text-[#1f8a45]"
+                  className="col-span-2 flex items-center justify-center gap-1.5 rounded-full border border-[#1f8a45] px-3 py-1.5 text-sm text-[#1f8a45]"
                   onClick={() => {
                     setEditing(true);
                     setNote("");
@@ -463,7 +465,7 @@ export function DivarColleaguesSection() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-full bg-[#1f8a45] px-4 py-1.5 text-sm text-white disabled:opacity-60"
+                  className="col-span-2 rounded-full bg-[#1f8a45] px-4 py-1.5 text-sm text-white disabled:opacity-60"
                   onClick={() => void onSave()}
                 >
                   ثبت
@@ -473,7 +475,7 @@ export function DivarColleaguesSection() {
             {!locked && (
               <p className="text-xs leading-6 text-ink/55">لینک صفحهٔ مدیریت همکاران دیوار را ثبت کنید.</p>
             )}
-            <form onSubmit={onSavePosts} className="flex flex-wrap items-center gap-3">
+            <form onSubmit={onSavePosts} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-3 sm:flex sm:flex-wrap">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef7f0] text-[#1f8a45]">
                 <MegaphoneIcon className="h-4 w-4" />
               </span>
@@ -485,7 +487,9 @@ export function DivarColleaguesSection() {
                 <LockedLink />
               ) : (
                 <input
-                  className="h-9 min-w-[12rem] flex-1 rounded-full border border-[#d5e6d6] bg-white px-4 text-sm outline-none focus:border-[#1f8a45]"
+                  className="col-span-2 h-11 min-w-0 w-full rounded-full border border-[#d5e6d6] bg-white px-4 text-sm outline-none focus:border-[#1f8a45] sm:h-9 sm:w-auto sm:flex-1"
+                  aria-label="لینک آگهی‌های فعال دیوار"
+                  inputMode="url"
                   dir="ltr"
                   placeholder={POSTS_PLACEHOLDER}
                   value={postsUrl}
@@ -496,7 +500,7 @@ export function DivarColleaguesSection() {
               {postsLocked ? (
                 <button
                   type="button"
-                  className="flex items-center gap-1.5 rounded-full border border-[#1f8a45] px-3 py-1.5 text-sm text-[#1f8a45]"
+                  className="col-span-2 flex items-center justify-center gap-1.5 rounded-full border border-[#1f8a45] px-3 py-1.5 text-sm text-[#1f8a45]"
                   onClick={() => {
                     setPostsEditing(true);
                     setNote("");
@@ -509,7 +513,7 @@ export function DivarColleaguesSection() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-full bg-[#1f8a45] px-4 py-1.5 text-sm text-white disabled:opacity-60"
+                  className="col-span-2 rounded-full bg-[#1f8a45] px-4 py-1.5 text-sm text-white disabled:opacity-60"
                   onClick={() => void onSavePosts()}
                 >
                   ثبت
@@ -524,18 +528,18 @@ export function DivarColleaguesSection() {
       </div>
 
       {(savedUrl || savedPostsUrl) && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="mt-4 grid grid-cols-2 items-start gap-3 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
             disabled={busy || (progressOpen && Boolean(sync?.running))}
-            className="flex items-center gap-2 rounded-full bg-[#1f8a45] px-5 py-2.5 text-sm text-white shadow-sm disabled:opacity-60"
+            className="flex items-center justify-center gap-2 rounded-full bg-[#1f8a45] px-4 py-2.5 text-sm text-white shadow-sm disabled:opacity-60 sm:px-5"
             onClick={onRefresh}
           >
             <RefreshIcon className="h-4 w-4" />
             بروزرسانی
           </button>
           {lastSyncAt && (
-            <p className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm leading-7 text-ink/70 shadow-sm">
+            <p className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm leading-7 text-ink/70 shadow-sm sm:rounded-full">
               <CalendarIcon className="h-4 w-4 shrink-0 text-[#1f8a45]" />
               آخرین بروزرسانی {lastSyncAt} ({lastSyncNote})
             </p>
@@ -543,7 +547,7 @@ export function DivarColleaguesSection() {
           <button
             type="button"
             disabled={busy || (progressOpen && Boolean(sync?.running))}
-            className="ms-auto rounded-full bg-[#c0392b] px-5 py-2.5 text-sm text-white shadow-sm disabled:opacity-60"
+            className="col-start-2 row-start-1 rounded-full bg-[#c0392b] px-4 py-2.5 text-sm text-white shadow-sm disabled:opacity-60 sm:ms-auto sm:px-5"
             onClick={() => setWipeOpen(true)}
           >
             حذف اطلاعات
@@ -559,11 +563,11 @@ export function DivarColleaguesSection() {
             aria-expanded={reportOpen}
             onClick={() => setReportOpen((open) => !open)}
           >
-            <span className="flex items-center gap-2">
-              <ChartIcon className="h-5 w-5 text-[#1f8a45]" />
+            <span className="flex min-w-0 items-center gap-2">
+              <ChartIcon className="h-5 w-5 shrink-0 text-[#1f8a45]" />
               گزارش آخرین بروزرسانی
             </span>
-            <span className="flex items-center gap-1 text-sm text-ink/55">
+            <span className="flex shrink-0 items-center gap-1 text-sm text-ink/55">
               {reportOpen ? "بستن" : "باز کردن"}
               <ChevronIcon className={`h-4 w-4 ${reportOpen ? "" : "rotate-180"}`} />
             </span>
@@ -592,18 +596,18 @@ export function DivarColleaguesSection() {
           </span>
         </button>
         {listOpen && (
-          <table className="w-full border-t border-line text-sm">
+          <table className="w-full table-fixed border-t border-line text-sm">
             <thead className="bg-[#e8f6ec] text-[#1e4a38]">
               <tr>
-                <th className="px-4 py-3 text-right font-medium">نام</th>
-                <th className="px-4 py-3 text-left font-medium">شماره</th>
+                <th scope="col" className="px-3 py-3 text-right font-medium sm:px-4">نام</th>
+                <th scope="col" className="px-3 py-3 text-left font-medium sm:px-4">شماره</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-t border-line">
-                  <td className="px-4 py-3">{item.name}</td>
-                  <td className="px-4 py-3 text-left" dir="ltr">
+                  <td className="px-3 py-3 sm:px-4">{item.name}</td>
+                  <td className="px-3 py-3 text-left sm:px-4" dir="ltr">
                     {item.phone}
                   </td>
                 </tr>
@@ -621,13 +625,13 @@ export function DivarColleaguesSection() {
       </div>
 
       {progressOpen && sync && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/40 px-4">
-          <div className="w-full max-w-md rounded-3xl bg-paper p-6">
+        <div className="modal-backdrop fixed inset-0 z-20 flex items-center justify-center bg-ink/40">
+          <div role="dialog" aria-modal="true" aria-label="بروزرسانی بات تلگرام" className="modal-panel w-full max-w-md rounded-3xl bg-paper p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-lg font-semibold">بروز رسانی بات تلگرام</h2>
               <button
                 type="button"
-                className="flex h-9 w-9 items-center justify-center rounded-full text-xl leading-none text-ink/70 hover:bg-sand"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl leading-none text-ink/70 hover:bg-sand"
                 aria-label="بستن"
                 onClick={() => void onCloseProgress()}
               >
@@ -667,7 +671,7 @@ export function DivarColleaguesSection() {
                 ))}
               </ul>
             )}
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               {sync.running && !sync.paused && (
                 <button type="button" className="rounded-2xl border border-line px-5 py-3" onClick={() => void onPause()}>
                   توقف
@@ -689,13 +693,13 @@ export function DivarColleaguesSection() {
       )}
 
       {wipeOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 px-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6">
+        <div className="modal-backdrop fixed inset-0 z-30 flex items-center justify-center bg-ink/40">
+          <div role="dialog" aria-modal="true" aria-label="حذف اطلاعات" className="modal-panel w-full max-w-md rounded-3xl bg-white p-5 sm:p-6">
             <h2 className="text-lg font-semibold">حذف اطلاعات</h2>
             <p className="mt-3 text-sm leading-7">
               همهٔ آگهی‌های این دفتر و فهرست همکاران دیوار آن حذف می‌شوند. آیا مطمئن هستید؟
             </p>
-            <div className="mt-5 flex gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={busy}
@@ -718,8 +722,8 @@ export function DivarColleaguesSection() {
       )}
 
       {loginOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 px-4">
-          <div className="w-full max-w-md rounded-3xl bg-paper p-6">
+        <div className="modal-backdrop fixed inset-0 z-30 flex items-center justify-center bg-ink/40">
+          <div role="dialog" aria-modal="true" aria-label="ورود به دیوار" className="modal-panel w-full max-w-md rounded-3xl bg-paper p-5 sm:p-6">
             <h2 className="text-lg font-semibold">ورود به دیوار</h2>
             <p className="mt-2 text-sm leading-7 text-ink/70">
               برای خواندن لیست همکاران باید با همان شماره‌ای وارد شوید که پنل کسب‌وکار دیوار را می‌بیند.
@@ -735,7 +739,7 @@ export function DivarColleaguesSection() {
                   onChange={(event) => setPhone(event.target.value)}
                   required
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button disabled={busy} className="rounded-full bg-[#1f8a45] px-5 py-3 text-white disabled:opacity-60">
                     ارسال کد
                   </button>
@@ -755,7 +759,7 @@ export function DivarColleaguesSection() {
                   onChange={(event) => setCode(event.target.value)}
                   required
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button disabled={busy} className="rounded-full bg-[#1f8a45] px-5 py-3 text-white disabled:opacity-60">
                     تأیید
                   </button>

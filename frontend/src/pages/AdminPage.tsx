@@ -80,7 +80,7 @@ export function AdminPage({ officeName }: { officeName: string }) {
   }
 
   return (
-    <main className="app-scene relative min-h-screen overflow-hidden">
+    <main className="app-scene relative min-h-dvh overflow-hidden">
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
         <svg className="scene-house absolute -right-6 top-16 h-40 w-52" viewBox="0 0 200 150" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M18 78 100 22l82 56v58H18V78z" />
@@ -92,19 +92,19 @@ export function AdminPage({ officeName }: { officeName: string }) {
           <path d="M86 136V100h24v36" />
         </svg>
       </div>
-      <div className="relative mx-auto min-h-screen max-w-5xl px-4 py-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <LogoMark className="h-14 w-14 shrink-0" />
+      <div className="relative mx-auto min-h-dvh max-w-5xl px-4 py-5 sm:py-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <LogoMark className="h-10 w-10 shrink-0 sm:h-14 sm:w-14" />
           <p className="text-sm text-ink/55">مدیریت هوشمند املاک، سریع‌تر، آسان‌تر</p>
         </div>
-        <div className="flex items-center gap-3">
-          <h1 className="flex items-center gap-2 text-sm font-medium text-ink/75">
-            <UserIcon className="h-5 w-5 text-[#1f8a45]" />
-            مدیریت {officeName}
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <h1 className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink/75">
+            <UserIcon className="h-5 w-5 shrink-0 text-[#1f8a45]" />
+            <span>مدیریت {officeName}</span>
           </h1>
           <button
-            className="flex items-center gap-2 rounded-full border border-[#d5e6d6] bg-white px-4 py-2 text-sm text-[#1f8a45] shadow-sm"
+            className="flex shrink-0 items-center gap-2 rounded-full border border-[#d5e6d6] bg-white px-4 py-2 text-sm text-[#1f8a45] shadow-sm"
             onClick={() => {
               clearToken();
               navigate("/");
@@ -122,10 +122,11 @@ export function AdminPage({ officeName }: { officeName: string }) {
         </p>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <nav aria-label="بخش‌های مدیریت دفتر" className="mt-6 grid gap-2 sm:flex sm:flex-wrap">
         <button
           className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "divar" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("divar")}
+          aria-current={tab === "divar" ? "page" : undefined}
         >
           <HouseIcon className="h-4 w-4" />
           همکاران پنل دیوار
@@ -133,6 +134,7 @@ export function AdminPage({ officeName }: { officeName: string }) {
         <button
           className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "description" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("description")}
+          aria-current={tab === "description" ? "page" : undefined}
         >
           <PencilIcon className="h-4 w-4" />
           تنظیم قالب توضیحات
@@ -140,11 +142,12 @@ export function AdminPage({ officeName }: { officeName: string }) {
         <button
           className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "agents" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("agents")}
+          aria-current={tab === "agents" ? "page" : undefined}
         >
           <UserIcon className="h-4 w-4" />
           مشاوران خارج از پنل دیوار
         </button>
-      </div>
+      </nav>
       {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
 
       {tab === "divar" ? (
@@ -153,10 +156,11 @@ export function AdminPage({ officeName }: { officeName: string }) {
         <DescriptionTemplateSection />
       ) : (
         <>
-          <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] border border-panel-line bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto]">
+          <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] border border-panel-line bg-white p-4 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-2 sm:p-5 lg:grid-cols-[1fr_1fr_auto]">
             <input
               className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
               placeholder="نام مشاور"
+              aria-label="نام مشاور"
               value={name}
               onChange={(event) => setName(event.target.value)}
               required
@@ -178,39 +182,44 @@ export function AdminPage({ officeName }: { officeName: string }) {
             </button>
           </form>
 
-          <div className="mt-5 overflow-hidden rounded-[28px] border border-panel-line bg-white shadow-[0_10px_30px_rgba(40,90,50,0.06)]">
-            <table className="w-full text-sm">
+          <div className="mt-5 sm:overflow-hidden sm:rounded-[28px] sm:border sm:border-panel-line sm:bg-white sm:shadow-[0_10px_30px_rgba(40,90,50,0.06)]">
+            <table role="table" aria-label="مشاوران خارج از پنل دیوار" className="agent-table w-full text-sm">
               <thead className="bg-panel-tint text-pine">
                 <tr>
-                  <th className="px-4 py-3 text-right font-medium">نام</th>
-                  <th className="px-4 py-3 text-right font-medium">شماره</th>
-                  <th className="px-4 py-3 text-right font-medium">فایل</th>
-                  <th className="px-4 py-3 text-right font-medium">وضعیت</th>
-                  <th className="px-4 py-3 text-right font-medium">عملیات</th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">نام</th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">شماره</th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">فایل</th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">وضعیت</th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">عملیات</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {agents.map((agent) => (
-                  <tr key={agent.id} className="border-t border-panel-line">
-                    <td className="px-4 py-3">{agent.name}</td>
-                    <td className="px-4 py-3" dir="ltr">{agent.phone}</td>
-                    <td className="px-4 py-3">{agent.listings_count}</td>
-                    <td className="px-4 py-3">
+                  <tr role="row" key={agent.id} className="border-t border-panel-line">
+                    <td role="cell" className="agent-name px-4 py-3">{agent.name}</td>
+                    <td role="cell" className="agent-phone px-4 py-3"><bdi dir="ltr">{agent.phone}</bdi></td>
+                    <td role="cell" className="agent-count px-4 py-3">
+                      <span>{agent.listings_count}</span>
+                      <span aria-hidden="true" className="text-xs sm:hidden">فایل</span>
+                    </td>
+                    <td role="cell" className="agent-status px-4 py-3">
                       <span className={agent.is_active ? "text-pine" : "text-ink/60"}>{agent.is_active ? "فعال" : "غیرفعال"}</span>
                     </td>
-                    <td className="px-4 py-3">
-                      <button className="text-pine" onClick={() => setEdit({ id: agent.id, name: agent.name, phone: agent.phone })}>
-                        ویرایش
-                      </button>
-                      <button className="mr-3 text-moss" onClick={() => toggle(agent)}>
-                        {agent.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
-                      </button>
+                    <td role="cell" className="agent-actions px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <button className="text-pine" onClick={() => setEdit({ id: agent.id, name: agent.name, phone: agent.phone })}>
+                          ویرایش
+                        </button>
+                        <button className="text-moss" onClick={() => toggle(agent)}>
+                          {agent.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
                 {agents.length === 0 && (
-                  <tr>
-                    <td className="px-4 py-8 text-ink/50" colSpan={5}>
+                  <tr role="row">
+                    <td role="cell" className="agent-empty px-4 py-8 text-ink/50" colSpan={5}>
                       هنوز مشاوری ثبت نشده است.
                     </td>
                   </tr>
@@ -220,8 +229,8 @@ export function AdminPage({ officeName }: { officeName: string }) {
           </div>
 
           {edit.id > 0 && (
-            <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-[28px] border border-panel-line bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto_auto]">
-              <input className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} required />
+            <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-[28px] border border-panel-line bg-white p-4 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-2 sm:p-5 lg:grid-cols-[1fr_1fr_auto_auto]">
+              <input aria-label="نام مشاور" className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} required />
               <input
                 className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
                 aria-label="شماره موبایل مشاور"

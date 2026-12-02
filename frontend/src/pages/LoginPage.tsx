@@ -126,7 +126,7 @@ export function LoginPage() {
   }
 
   return (
-    <main dir="ltr" className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
+    <main dir="ltr" className="grid min-h-dvh lg:grid-cols-[1.1fr_0.9fr]">
       <section className="relative hidden overflow-hidden bg-pine text-sand lg:flex">
         <div className="pointer-events-none absolute -left-20 top-8 h-64 w-64 rounded-full bg-white/5" />
         <div className="pointer-events-none absolute -bottom-24 right-[-3rem] h-80 w-80 rounded-full bg-black/10" />
@@ -147,12 +147,12 @@ export function LoginPage() {
         </div>
       </section>
 
-      <section dir="rtl" className="relative flex items-center justify-center overflow-hidden px-5 py-12">
+      <section dir="rtl" className="relative flex min-w-0 items-center justify-center overflow-hidden px-4 py-6 sm:px-5 sm:py-12">
         <div className="pointer-events-none absolute -right-16 top-10 h-56 w-56 rounded-full bg-white/80" />
         <div className="pointer-events-none absolute bottom-8 left-6 h-40 w-40 rounded-full bg-[#d7ebda]/80" />
         <form
           onSubmit={onSubmit}
-          className="relative w-full max-w-md rounded-3xl border border-white/80 bg-white/55 p-7 shadow-[0_24px_60px_rgba(30,74,56,0.10)] backdrop-blur-2xl"
+          className="relative w-full min-w-0 max-w-md rounded-3xl border border-white/80 bg-white/55 p-5 shadow-[0_24px_60px_rgba(30,74,56,0.10)] backdrop-blur-2xl sm:p-7"
         >
           <h2 className="text-center text-2xl font-semibold">ورود به سامانه</h2>
           <div className="mt-6 flex rounded-full bg-white/50 p-1 text-sm">
@@ -239,6 +239,7 @@ export function LoginPage() {
               <input
                 className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 text-base shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
                 autoComplete="tel"
+                dir="ltr"
                 inputMode="tel"
                 type="tel"
                 maxLength={32}
