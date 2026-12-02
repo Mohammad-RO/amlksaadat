@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.deps import get_current_payload, require_admin, require_agent, require_superadmin, superadmin_password_matches
+from app.deps import get_current_payload, require_admin, require_agent
 from app.models import Agent, OfficeAdminAccess
 from app.schemas import (
     AdminOfficeSelection,
@@ -14,7 +14,6 @@ from app.schemas import (
     OtpLogin,
     OtpOut,
     OtpRequest,
-    SuperAdminLogin,
     TokenOut,
 )
 from app.security import OFFICE_SELECTION_ROLE, create_office_selection_token, create_token, decode_token
@@ -29,14 +28,6 @@ from app.services.login_otp import (
 from app.utils import normalize_phone, to_english_digits
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-@router.post("/superadmin", response_model=TokenOut)
-def login_superadmin(body: SuperAdminLogin) -> TokenOut:
-    if not superadmin_password_matches(body.username.strip(), body.password):
-        raise HTTPException(status_code=401, detail="نام کاربری یا رمز عبور نادرست است.")
-    name = "سوپرادمین"
-    return TokenOut(token=create_token("superadmin", "superadmin", name), role="superadmin", name=name)
 
 
 def _login_phone(raw: str) -> str:
@@ -139,8 +130,5 @@ def me(payload: dict = Depends(get_current_payload), db: Session = Depends(get_d
     role = payload.get("role")
     if role == "admin":
         return TokenOut(token="", role="admin", name=require_admin(payload, db).name)
-    if role == "superadmin":
-        require_superadmin(payload)
-        return TokenOut(token="", role="superadmin", name="سوپرادمین")
     agent = require_agent(payload, db)
     return TokenOut(token="", role="agent", name=agent.name)

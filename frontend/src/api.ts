@@ -1,13 +1,9 @@
-import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Office, Role } from "./types";
+import { requestJson } from "./http";
+import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role } from "./types";
+export { ApiError } from "./http";
 
 const TOKEN_KEY = "amlak_token";
 type LoginSession = { token: string; role: Role; name: string };
-
-export class ApiError extends Error {
-  constructor(message: string, readonly retryAfter = 0) {
-    super(message);
-  }
-}
 
 export function token() {
   return localStorage.getItem(TOKEN_KEY);
@@ -21,28 +17,11 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  if (options.body) headers.set("Content-Type", "application/json");
   const current = token();
   if (current) headers.set("Authorization", `Bearer ${current}`);
-  const response = await fetch(`/api${path}`, { ...options, headers });
-  if (response.status === 204) return undefined as T;
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = typeof body.detail === "string" ? body.detail : "خطا در ارتباط با سرور";
-    throw new ApiError(detail, Number(response.headers.get("Retry-After")) || 0);
-  }
-  return body as T;
-}
-
-export async function loginSuperadmin(username: string, password: string) {
-  const data = await request<LoginSession>("/auth/superadmin", {
-    method: "POST",
-    body: JSON.stringify({ username, password }),
-  });
-  saveToken(data.token);
-  return data;
+  return requestJson<T>(`/api${path}`, { ...options, headers });
 }
 
 export function sendLoginOtp(role: "agent" | "admin", phone: string) {
@@ -81,24 +60,6 @@ export async function selectAdminOffice(officeId: number, selectionToken: string
 
 export async function currentSession() {
   return request<{ role: Role; name: string }>("/auth/me");
-}
-
-export function listOffices() {
-  return request<Office[]>("/superadmin/offices");
-}
-
-export function createOffice(name: string, adminPhones: string[]) {
-  return request<Office>("/superadmin/offices", {
-    method: "POST",
-    body: JSON.stringify({ name, admin_phones: adminPhones }),
-  });
-}
-
-export function updateOfficeAdminPhones(officeId: number, adminPhones: string[]) {
-  return request<Office>(`/superadmin/offices/${officeId}/admin-phones`, {
-    method: "PUT",
-    body: JSON.stringify({ admin_phones: adminPhones }),
-  });
 }
 
 export async function listAgents() {

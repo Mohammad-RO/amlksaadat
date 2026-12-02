@@ -1,4 +1,4 @@
-export type Role = "superadmin" | "admin" | "agent";
+export type Role = "admin" | "agent";
 
 export type OfficeChoice = { id: number; name: string };
 export type Office = OfficeChoice & { admin_phones: string[] };

@@ -28,8 +28,11 @@ class OfficeOut(OfficeChoice):
 
 
 class SuperAdminLogin(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
+
+class SuperadminSessionOut(BaseModel):
     username: str
-    password: str
 
 
 class OtpRequest(BaseModel):

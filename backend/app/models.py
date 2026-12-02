@@ -39,6 +39,36 @@ class OfficeAdminAccess(Base):
     office: Mapped[Office] = relationship(viewonly=True)
 
 
+class SuperadminSession(Base):
+    __tablename__ = "superadmin_sessions"
+
+    token_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(120), nullable=False)
+    credentials_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+
+
+class SuperadminLoginState(Base):
+    __tablename__ = "superadmin_login_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Keep defaults for the non-null columns in existing databases.
+    _legacy_totp_secret_digest: Mapped[str] = mapped_column("totp_secret_digest", String(64), default="", nullable=False)
+    _legacy_totp_step: Mapped[int] = mapped_column("last_totp_step", BigInteger, default=-1, nullable=False)
+    failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    resets_at: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+
+class SuperadminAuditEvent(Base):
+    __tablename__ = "superadmin_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor: Mapped[str] = mapped_column(String(120), nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    office_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Agent(Base):
     __tablename__ = "agents"
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)

@@ -56,9 +56,13 @@ def init_db() -> None:
     if not settings.superadmin_password:
         local_secret("superadmin-password")
 
-    Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        if engine.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        Base.metadata.create_all(bind=connection)
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
             _ensure_column(connection, "buyer_sessions", "bedrooms_or_more", "BOOLEAN NOT NULL DEFAULT 0")
             _ensure_column(connection, "buyer_sessions", "bedrooms_skipped", "BOOLEAN NOT NULL DEFAULT 0")
             _ensure_column(connection, "buyer_sessions", "area_min", "FLOAT")

@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:management": "vite --mode management",
     "build": "tsc --noEmit && vite build",
+    "build:management": "tsc --noEmit && vite build --mode management",
     "preview": "vite preview"
   },
   "dependencies": {

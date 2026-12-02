@@ -1,12 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, loginAdmin, loginAgent, loginSuperadmin, selectAdminOffice, sendLoginOtp } from "../api";
+import { ApiError, loginAdmin, loginAgent, selectAdminOffice, sendLoginOtp } from "../api";
 import type { AdminOfficeSelection, Role } from "../types";
 
 const loginModes = [
   { role: "admin", label: "مدیر دفتر" },
   { role: "agent", label: "مشاور خارج از پنل دیوار" },
-  { role: "superadmin", label: "سوپرادمین" },
 ] as const;
 
 type OtpChallenge = {
@@ -32,14 +31,12 @@ export function LoginPage() {
   const [officeSelection, setOfficeSelection] = useState<AdminOfficeSelection | null>(null);
   const [officeId, setOfficeId] = useState("");
   const [now, setNow] = useState(Date.now);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"send" | "login" | null>(null);
 
   const expiresIn = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
   const resendIn = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
-  const needsOtp = mode !== "superadmin" && !challenge && !officeSelection;
+  const needsOtp = !challenge && !officeSelection;
   const actionLabel = needsOtp ? "دریافت کد پیامکی" : "ورود";
 
   useEffect(() => {
@@ -68,7 +65,6 @@ export function LoginPage() {
   }
 
   async function sendCode() {
-    if (mode === "superadmin") return;
     setBusy("send");
     setError("");
     try {
@@ -119,9 +115,6 @@ export function LoginPage() {
       } else if (mode === "agent" && challenge) {
         await loginAgent(phone, challenge.id, code);
         navigate("/panel");
-      } else if (mode === "superadmin") {
-        await loginSuperadmin(username, password);
-        navigate("/superadmin");
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود انجام نشد.");
@@ -236,7 +229,7 @@ export function LoginPage() {
                 </button>
               </div>
             </div>
-          ) : needsOtp ? (
+          ) : (
             <label className="mt-6 block text-sm">
               شماره موبایل
               <input
@@ -252,30 +245,6 @@ export function LoginPage() {
                 required
               />
             </label>
-          ) : (
-            <div className="mt-6 space-y-4">
-              <label className="block text-sm">
-                نام کاربری
-                <input
-                  className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
-                  value={username}
-                  autoComplete="username"
-                  onChange={(event) => setUsername(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="block text-sm">
-                رمز عبور
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-              </label>
-            </div>
           )}
 
           {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}

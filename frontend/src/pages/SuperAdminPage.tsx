@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ApiError, clearToken, createOffice, listOffices, updateOfficeAdminPhones } from "../api";
+import { ApiError } from "../http";
 import { ChevronIcon } from "../icons";
+import { createOffice, listOffices, logoutSuperadmin, updateOfficeAdminPhones } from "../managementApi";
 import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import type { Office } from "../types";
 
@@ -103,11 +103,11 @@ function OfficePhoneField({ phones, disabled, onChange }: {
   );
 }
 
-export function SuperAdminPage() {
-  const navigate = useNavigate();
+export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
   const [offices, setOffices] = useState<Office[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newPhones, setNewPhones] = useState<string[]>([]);
@@ -117,9 +117,24 @@ export function SuperAdminPage() {
   const [editNotice, setEditNotice] = useState("");
   useEffect(() => {
     listOffices().then(setOffices)
-      .catch(() => setError("خواندن فهرست دفترها انجام نشد."))
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 401) onSignedOut();
+        else setError("خواندن فهرست دفترها انجام نشد.");
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [onSignedOut]);
+
+  async function logout() {
+    setSigningOut(true);
+    setError("");
+    try {
+      await logoutSuperadmin();
+      onSignedOut();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "خروج از پنل انجام نشد. دوباره تلاش کنید.");
+      setSigningOut(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,7 +158,8 @@ export function SuperAdminPage() {
       setNewPhones([]);
       form.reset();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "ایجاد دفتر انجام نشد.");
+      if (err instanceof ApiError && err.status === 401) onSignedOut();
+      else setError(err instanceof ApiError ? err.message : "ایجاد دفتر انجام نشد.");
     } finally {
       setSaving(false);
     }
@@ -165,7 +181,8 @@ export function SuperAdminPage() {
       setEditingOfficeId(null);
       setEditNotice(`شماره‌های مدیران دفتر «${office.name}» به‌روز شد.`);
     } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : "ذخیرهٔ شماره‌های مدیران انجام نشد.");
+      if (err instanceof ApiError && err.status === 401) onSignedOut();
+      else setEditError(err instanceof ApiError ? err.message : "ذخیرهٔ شماره‌های مدیران انجام نشد.");
     } finally {
       setSaving(false);
     }
@@ -175,8 +192,8 @@ export function SuperAdminPage() {
     <main className="app-scene min-h-screen px-4 py-8" dir="rtl">
       <div className="mx-auto max-w-4xl space-y-6">
         <header className="flex items-center justify-between">
-          <h1 className="text-xl font-bold text-pine">سوپرادمین</h1>
-          <button className="rounded-full border border-line bg-white px-5 py-2" onClick={() => { clearToken(); navigate("/"); }}>خروج</button>
+          <h1 className="text-xl font-bold text-pine">مدیریت سامانه</h1>
+          <button className="rounded-full border border-line bg-white px-5 py-2 disabled:opacity-50" onClick={logout} disabled={saving || signingOut}>خروج</button>
         </header>
         <section className="rounded-3xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 text-lg font-semibold">ایجاد دفتر املاک</h2>
