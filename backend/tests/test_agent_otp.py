@@ -100,7 +100,7 @@ class AgentOtpTest(unittest.TestCase):
         challenge_id = challenge.json()["challenge_id"]
         self.assertNotIn("code", challenge.json())
         with self.sessions() as db:
-            self.assertNotEqual(db.get(AgentLoginChallenge, 1).code_digest, code)
+            self.assertNotEqual(db.get(AgentLoginChallenge, self.phone).code_digest, code)
         self.assertEqual(self.login(challenge_id, code + "0").status_code, 400)
         self.clock += 99
         response = self.login(challenge_id, code.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")))
@@ -175,7 +175,7 @@ class AgentOtpTest(unittest.TestCase):
         self.send_sms.side_effect = AppError("Provider unavailable", status_code=502)
         self.assertEqual(self.send().status_code, 502)
         with self.sessions() as db:
-            challenge_id = db.get(AgentLoginChallenge, 1).challenge_id
+            challenge_id = db.get(AgentLoginChallenge, self.phone).challenge_id
         self.assertEqual(self.login(challenge_id, self.send_sms.call_args.args[1]).status_code, 401)
         self.clock += CODE_LIFETIME
         self.send_sms.side_effect = None
@@ -203,6 +203,20 @@ class AgentOtpTest(unittest.TestCase):
             first = pool.submit(self.login, challenge, code)
             second = pool.submit(self.login, challenge, code)
             self.assertCountEqual([first.result().status_code, second.result().status_code], [200, 401])
+
+    def test_disabling_one_membership_preserves_phone_verification_for_other_offices(self):
+        with self.sessions.begin() as db:
+            db.add(Office(id=2, name="Second office"))
+            db.add(Agent(id=3, name="Second membership", phone=self.phone, office_id=2))
+        challenge, code = self.challenge()
+        token = create_token("test-admin-access", "admin", "Test office", verified_phone="09120000004")
+        response = self.client.patch("/api/admin/agents/1", headers={"Authorization": f"Bearer {token}"},
+                                     json={"is_active": False})
+        self.assertEqual(response.status_code, 200)
+        response = self.login(challenge, code)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["name"], "Second membership")
+        self.send_sms.assert_called_once()
 
     def test_concurrent_requests_for_the_same_phone_send_only_one_sms(self):
         with ThreadPoolExecutor(max_workers=2) as pool:

@@ -321,3 +321,80 @@ class OfficesTest(unittest.TestCase):
             office_sync(1).pause_sync()
             self.assertTrue(office_sync(1).status.paused)
             self.assertFalse(office_sync(2).status.paused)
+
+    def test_agent_shared_phone_registration_selection_and_office_isolation(self):
+        self.superadmin()
+        self.update_phones(1, [self.first_phone])
+        second = self.management.post(self.offices_url, json={
+            "name": "Second", "admin_phones": [self.first_phone],
+        }).json()["id"]
+        selection = self.verify_admin(self.first_phone)
+        admins = [self.headers(self.choose_office(selection, office).json()["token"]) for office in (1, second)]
+        phone = "09120000999"
+        members = []
+        for owner, headers in zip((1, second), admins):
+            body = {"name": f"Agent in office {owner}", "phone": phone}
+            response = self.client.post("/api/admin/agents", headers=headers, json=body)
+            self.assertEqual(response.status_code, 201)
+            members.append(response.json()["id"])
+            self.assertEqual(self.client.post("/api/admin/agents", headers=headers, json=body).status_code, 409)
+            self.assertEqual(len(self.client.get("/api/admin/agents", headers=headers).json()), 1)
+        with self.sessions.begin() as db:
+            for owner, member in zip((1, second), members):
+                db.add(Listing(office_id=owner, agent_id=member, divar_token="same-post", divar_url="test",
+                               unique_code=f"{owner:08d}", title=f"Office {owner}"))
+        self.send_sms.reset_mock()
+        proof = self.login_proof(phone, role="agent")
+        response = self.client.post("/api/auth/agent", json=proof)
+        self.assertEqual(response.status_code, 200)
+        choice = response.json()
+        self.assertNotIn("token", choice)
+        self.assertEqual([office["id"] for office in choice["offices"]], [1, second])
+        self.send_sms.assert_called_once()
+        self.assertEqual(self.client.post("/api/auth/agent", json=proof).status_code, 401)
+        self.assertEqual(self.client.get("/api/listings", headers=self.headers(choice["selection_token"])).status_code, 403)
+        self.assertEqual(self.choose_office(choice, 1).status_code, 401)
+
+        def choose(office, token=choice["selection_token"]):
+            return self.client.post("/api/auth/agent/select-office", json={"office_id": office, "selection_token": token})
+
+        self.assertEqual(choose(9999).status_code, 403)
+        self.assertEqual(choose(1, selection["selection_token"]).status_code, 401)
+        tokens = [self.headers(choose(owner).json()["token"]) for owner in (1, second)]
+        for owner, headers in zip((1, second), tokens):
+            session = self.client.get("/api/auth/me", headers=headers).json()
+            self.assertEqual(session["name"], f"Agent in office {owner}")
+            rows = self.client.get("/api/listings", headers=headers).json()
+            self.assertEqual([row["title"] for row in rows], [f"Office {owner}"])
+            other = self.client.get("/api/listings", headers=tokens[1 if owner == 1 else 0]).json()[0]
+            self.assertEqual(self.client.delete(f"/api/listings/{other['id']}", headers=headers).status_code, 404)
+            self.assertEqual(self.client.get("/api/admin/agents", headers=headers).status_code, 403)
+        self.assertEqual(self.client.patch(f"/api/admin/agents/{members[0]}", headers=admins[1],
+                                          json={"is_active": False}).status_code, 404)
+        self.client.patch(f"/api/admin/agents/{members[0]}", headers=admins[0], json={"is_active": False})
+        self.assertEqual(choose(1).status_code, 403)
+        self.assertEqual(self.client.get("/api/listings", headers=tokens[0]).status_code, 401)
+        self.assertEqual(self.client.get("/api/listings", headers=tokens[1]).status_code, 200)
+        self.clock += CODE_LIFETIME
+        remaining = self.client.post("/api/auth/agent", json=self.login_proof(phone, role="agent"))
+        self.assertEqual(remaining.json()["name"], f"Agent in office {second}")
+
+    def test_agent_phone_edits_are_unique_within_the_office(self):
+        self.superadmin()
+        self.update_phones(1, [self.first_phone])
+        second = self.management.post(self.offices_url, json={
+            "name": "Second", "admin_phones": [self.first_phone],
+        }).json()["id"]
+        selection = self.verify_admin(self.first_phone)
+        admins = [self.headers(self.choose_office(selection, owner).json()["token"]) for owner in (1, second)]
+        first = self.client.post("/api/admin/agents", headers=admins[0], json={
+            "name": "First", "phone": "09120000991",
+        }).json()["id"]
+        other = self.client.post("/api/admin/agents", headers=admins[1], json={
+            "name": "Other", "phone": "09120000992",
+        }).json()["id"]
+        self.assertEqual(self.client.patch(f"/api/admin/agents/{other}", headers=admins[1],
+                                          json={"phone": "+989120000991"}).status_code, 200)
+        self.client.post("/api/admin/agents", headers=admins[0], json={"name": "Taken", "phone": "09120000993"})
+        self.assertEqual(self.client.patch(f"/api/admin/agents/{first}", headers=admins[0],
+                                          json={"phone": "09120000993"}).status_code, 409)

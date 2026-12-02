@@ -60,12 +60,12 @@ class SessionOut(TokenOut):
     office_name: str | None
 
 
-class AdminOfficeSelection(BaseModel):
+class OfficeSelection(BaseModel):
     selection_token: str
     offices: list[OfficeChoice]
 
 
-class AdminOfficeSelectionRequest(BaseModel):
+class OfficeSelectionRequest(BaseModel):
     selection_token: str = Field(min_length=1, max_length=2048)
     office_id: int = Field(gt=0)
 

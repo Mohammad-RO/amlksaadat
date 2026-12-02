@@ -1,7 +1,8 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import MetaData, create_engine, inspect, select
+from sqlalchemy.schema import CreateTable
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATA_DIR, settings
@@ -105,7 +106,89 @@ def init_db() -> None:
         if engine.dialect.name == "sqlite":
             connection.exec_driver_sql("BEGIN IMMEDIATE")
         _initialize_offices(connection)
+    _migrate_agent_memberships(engine)
     _backfill_building_years()
+
+
+def _replace_sqlite_table(connection, table, expressions=None) -> None:
+    metadata = MetaData()
+    for foreign_key in table.foreign_keys:
+        foreign_key.column.table.to_metadata(metadata)
+    replacement = table.to_metadata(metadata, name=f"{table.name}_membership_migration")
+    connection.execute(CreateTable(replacement))
+    expressions = expressions or {}
+    columns = ", ".join(column.name for column in table.columns)
+    values = ", ".join(expressions.get(column.name, column.name) for column in table.columns)
+    connection.exec_driver_sql(f"INSERT INTO {replacement.name} ({columns}) SELECT {values} FROM {table.name}")
+    # Keep the original table name in foreign keys from listings and other tables.
+    connection.exec_driver_sql(f"DROP TABLE {table.name}")
+    connection.exec_driver_sql(f"ALTER TABLE {replacement.name} RENAME TO {table.name}")
+    for index in table.indexes:
+        index.create(connection)
+
+
+def _migrate_agent_memberships(bind) -> None:
+    from app.models import Agent, AgentLoginChallenge
+
+    with bind.connect() as connection:
+        sqlite = connection.dialect.name == "sqlite"
+        foreign_keys = connection.exec_driver_sql("PRAGMA foreign_keys").scalar() if sqlite else None
+        connection.commit()
+        # SQLite table replacement must run with FK enforcement temporarily off.
+        # Restore the connection setting after the atomic migration.
+        if sqlite:
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
+        try:
+            with connection.begin():
+                if sqlite:
+                    connection.exec_driver_sql("BEGIN IMMEDIATE")
+                inspector = inspect(connection)
+                constraints = inspector.get_unique_constraints("agents")
+                indexes = inspector.get_indexes("agents")
+                global_constraints = [item for item in constraints if item["column_names"] == ["phone"]]
+                global_indexes = [item for item in indexes if item["unique"] and item["column_names"] == ["phone"]]
+                global_phone_unique = bool(global_constraints or global_indexes)
+                if sqlite:
+                    # SQLite's automatic indexes may not appear in reflected indexes.
+                    quote = connection.dialect.identifier_preparer.quote
+                    for index in connection.exec_driver_sql("PRAGMA index_list(agents)").all():
+                        if index[2]:
+                            columns = [row[2] for row in connection.exec_driver_sql(f"PRAGMA index_info({quote(index[1])})")]
+                            global_phone_unique |= columns == ["phone"]
+                if global_phone_unique:
+                    if sqlite:
+                        _replace_sqlite_table(connection, Agent.__table__)
+                    else:
+                        quote = connection.dialect.identifier_preparer.quote
+                        for item in global_constraints:
+                            connection.exec_driver_sql(f'ALTER TABLE agents DROP CONSTRAINT {quote(item["name"])}')
+                        for item in global_indexes:
+                            if not item.get("duplicates_constraint"):
+                                connection.exec_driver_sql(f'DROP INDEX {quote(item["name"])}')
+                        connection.exec_driver_sql(
+                            "ALTER TABLE agents ADD CONSTRAINT uq_agents_office_phone UNIQUE (office_id, phone)"
+                        )
+                        if "ix_agents_phone" not in {item["name"] for item in inspect(connection).get_indexes("agents")}:
+                            connection.exec_driver_sql("CREATE INDEX ix_agents_phone ON agents (phone)")
+                columns = {column["name"] for column in inspect(connection).get_columns("agent_login_challenges")}
+                if "agent_id" in columns:
+                    if sqlite:
+                        _replace_sqlite_table(connection, AgentLoginChallenge.__table__, {
+                            "subject": "CAST(agent_id AS VARCHAR(32))",
+                        })
+                    else:
+                        connection.exec_driver_sql("ALTER TABLE agent_login_challenges ADD COLUMN subject VARCHAR(32)")
+                        connection.exec_driver_sql("UPDATE agent_login_challenges SET subject = CAST(agent_id AS VARCHAR(32))")
+                        connection.exec_driver_sql("ALTER TABLE agent_login_challenges ALTER COLUMN subject SET NOT NULL")
+                        connection.exec_driver_sql("ALTER TABLE agent_login_challenges DROP COLUMN agent_id")
+                        connection.exec_driver_sql("ALTER TABLE agent_login_challenges ADD PRIMARY KEY (phone)")
+                if sqlite and connection.exec_driver_sql("PRAGMA foreign_key_check").first():
+                    raise RuntimeError("Agent membership migration failed foreign key validation")
+        finally:
+            if sqlite:
+                connection.exec_driver_sql(f"PRAGMA foreign_keys={int(foreign_keys)}")
+                connection.commit()
 
 
 def _initialize_offices(connection) -> None:

@@ -12,6 +12,7 @@ from app.config import DATA_DIR, settings
 ALGORITHM = "HS256"
 TOKEN_DAYS = 14
 OFFICE_SELECTION_ROLE = "admin-office-selection"
+AGENT_OFFICE_SELECTION_ROLE = "agent-office-selection"
 
 
 @lru_cache
@@ -47,10 +48,10 @@ def create_token(subject: str, role: str, name: str, *, verified_phone: str | No
     return jwt.encode(payload, signing_key(), algorithm=ALGORITHM)
 
 
-def create_office_selection_token(phone: str) -> str:
+def create_office_selection_token(phone: str, *, role: str = "admin") -> str:
     payload = {
         "sub": phone,
-        "role": OFFICE_SELECTION_ROLE,
+        "role": AGENT_OFFICE_SELECTION_ROLE if role == "agent" else OFFICE_SELECTION_ROLE,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
     }
     return jwt.encode(payload, signing_key(), algorithm=ALGORITHM)

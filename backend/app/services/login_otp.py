@@ -35,14 +35,13 @@ def _code_digest(role: OtpRole, subject: str, phone: str, challenge_id: str, cod
 def _active_subject(db: Session, role: OtpRole, phone: str) -> str | None:
     if role == "admin":
         return db.scalar(select(OfficeAdminAccess.phone).filter_by(phone=phone).limit(1))
-    agent_id = db.scalar(select(Agent.id).filter_by(phone=phone, is_active=True).with_for_update())
-    return str(agent_id) if agent_id is not None else None
+    return db.scalar(select(Agent.phone).filter_by(phone=phone, is_active=True).limit(1))
 
 
 def _challenge_model_and_key(role: OtpRole, subject: str):
     if role == "admin":
         return AdminLoginChallenge, {"phone": subject}
-    return AgentLoginChallenge, {"agent_id": int(subject)}
+    return AgentLoginChallenge, {"phone": subject}
 
 
 def _take_send_slot(db: Session, key: str, now: int, maximum: int | None, window: int, cooldown: int = 0) -> str:
@@ -99,6 +98,8 @@ def request_login_otp(db: Session, role: OtpRole, phone: str, client_host: str) 
             db.add(challenge)
         code = f"{secrets.randbelow(10 ** OTP_DIGITS):0{OTP_DIGITS}d}"
         challenge.phone = phone
+        if role == "agent":
+            challenge.subject = subject
         challenge.challenge_id = challenge_id
         challenge.code_digest = _code_digest(role, subject, phone, challenge_id, code)
         challenge.expires_at = 0
@@ -138,7 +139,8 @@ def verify_login_otp(db: Session, role: OtpRole, phone: str, challenge_id: str, 
         ):
             return None
 
-        if hmac.compare_digest(challenge.code_digest, _code_digest(role, subject, phone, challenge_id, code)):
+        digest_subject = challenge.subject if role == "agent" else subject
+        if hmac.compare_digest(challenge.code_digest, _code_digest(role, digest_subject, phone, challenge_id, code)):
             db.delete(challenge)
             return subject
 

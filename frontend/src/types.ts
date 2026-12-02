@@ -2,7 +2,7 @@ export type Role = "admin" | "agent";
 
 export type OfficeChoice = { id: number; name: string };
 export type Office = OfficeChoice & { admin_phones: string[] };
-export type AdminOfficeSelection = { selection_token: string; offices: OfficeChoice[] };
+export type OfficeSelection = { selection_token: string; offices: OfficeChoice[] };
 
 export type Session = {
   role: Role;

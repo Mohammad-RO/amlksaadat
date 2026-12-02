@@ -1,5 +1,5 @@
 import { requestJson } from "./http";
-import type { AdminOfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session } from "./types";
+import type { OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session } from "./types";
 export { ApiError } from "./http";
 
 const TOKEN_KEY = "amlak_token";
@@ -32,16 +32,16 @@ export function sendLoginOtp(role: "agent" | "admin", phone: string) {
 }
 
 export async function loginAgent(phone: string, challengeId: string, code: string) {
-  const data = await request<LoginSession>("/auth/agent", {
+  const data = await request<LoginSession | OfficeSelection>("/auth/agent", {
     method: "POST",
     body: JSON.stringify({ phone, challenge_id: challengeId, code }),
   });
-  saveToken(data.token);
+  if ("token" in data) saveToken(data.token);
   return data;
 }
 
 export async function loginAdmin(phone: string, challengeId: string, code: string) {
-  const data = await request<LoginSession | AdminOfficeSelection>("/auth/admin", {
+  const data = await request<LoginSession | OfficeSelection>("/auth/admin", {
     method: "POST",
     body: JSON.stringify({ phone, challenge_id: challengeId, code }),
   });
@@ -51,6 +51,15 @@ export async function loginAdmin(phone: string, challengeId: string, code: strin
 
 export async function selectAdminOffice(officeId: number, selectionToken: string) {
   const data = await request<LoginSession>("/auth/admin/select-office", {
+    method: "POST",
+    body: JSON.stringify({ office_id: officeId, selection_token: selectionToken }),
+  });
+  saveToken(data.token);
+  return data;
+}
+
+export async function selectAgentOffice(officeId: number, selectionToken: string) {
+  const data = await request<LoginSession>("/auth/agent/select-office", {
     method: "POST",
     body: JSON.stringify({ office_id: officeId, selection_token: selectionToken }),
   });

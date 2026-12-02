@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, loginAdmin, loginAgent, selectAdminOffice, sendLoginOtp } from "../api";
-import type { AdminOfficeSelection, Role } from "../types";
+import { ApiError, loginAdmin, loginAgent, selectAdminOffice, selectAgentOffice, sendLoginOtp } from "../api";
+import type { OfficeSelection, Role } from "../types";
 
 const loginModes = [
   { role: "admin", label: "مدیر دفتر" },
@@ -29,7 +29,7 @@ export function LoginPage() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
-  const [officeSelection, setOfficeSelection] = useState<AdminOfficeSelection | null>(null);
+  const [officeSelection, setOfficeSelection] = useState<OfficeSelection | null>(null);
   const [officeId, setOfficeId] = useState("");
   const [now, setNow] = useState(Date.now);
   const [error, setError] = useState("");
@@ -102,21 +102,21 @@ export function LoginPage() {
     setBusy("login");
     setError("");
     try {
+      const destination = mode === "admin" ? "/admin" : "/panel";
       if (officeSelection) {
-        await selectAdminOffice(Number(officeId), officeSelection.selection_token);
-        navigate("/admin");
-      } else if (mode === "admin" && challenge) {
-        const result = await loginAdmin(phone, challenge.id, code);
+        const selectOffice = mode === "admin" ? selectAdminOffice : selectAgentOffice;
+        await selectOffice(Number(officeId), officeSelection.selection_token);
+        navigate(destination);
+      } else if (challenge) {
+        const login = mode === "admin" ? loginAdmin : loginAgent;
+        const result = await login(phone, challenge.id, code);
         if ("selection_token" in result) {
           setOfficeSelection(result);
           setChallenge(null);
           setCode("");
         } else {
-          navigate("/admin");
+          navigate(destination);
         }
-      } else if (mode === "agent" && challenge) {
-        await loginAgent(phone, challenge.id, code);
-        navigate("/panel");
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود انجام نشد.");

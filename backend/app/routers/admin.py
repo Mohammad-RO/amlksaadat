@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db, office_id
@@ -93,11 +94,15 @@ def create_agent(body: AgentCreate, db: Session = Depends(get_db)) -> AgentOut:
         phone = normalize_registered_mobile(body.phone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if db.query(Agent).filter(Agent.phone == phone).first():
-        raise HTTPException(status_code=409, detail="این شماره قبلاً ثبت شده است.")
+    if db.query(Agent).filter_by(office_id=office_id(db), phone=phone).first():
+        raise HTTPException(status_code=409, detail="این شماره قبلاً در این دفتر ثبت شده است.")
     agent = Agent(office_id=office_id(db), name=body.name.strip(), phone=phone, is_active=True)
     db.add(agent)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="این شماره قبلاً در این دفتر ثبت شده است.") from exc
     db.refresh(agent)
     return _agent_out(agent, 0)
 
@@ -115,17 +120,23 @@ def update_agent(agent_id: int, body: AgentUpdate, db: Session = Depends(get_db)
             phone = normalize_registered_mobile(body.phone)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        taken = db.query(Agent).filter(Agent.phone == phone, Agent.id != agent.id).first()
+        taken = db.query(Agent).filter(Agent.office_id == office_id(db), Agent.phone == phone, Agent.id != agent.id).first()
         if taken:
-            raise HTTPException(status_code=409, detail="این شماره برای مشاور دیگری ثبت شده است.")
+            raise HTTPException(status_code=409, detail="این شماره برای مشاور دیگری در این دفتر ثبت شده است.")
         agent.phone = phone
     if body.is_active is not None:
         agent.is_active = body.is_active
     agent.updated_at = datetime.now(timezone.utc)
-    if previous_phone != agent.phone or body.is_active is False:
+    try:
         db.flush()
-        db.execute(delete(AgentLoginChallenge).filter_by(agent_id=agent_id))
-    db.commit()
+        if previous_phone != agent.phone or body.is_active is False:
+            other_active = db.query(Agent.id).filter_by(phone=previous_phone, is_active=True).first()
+            if other_active is None:
+                db.execute(delete(AgentLoginChallenge).filter_by(phone=previous_phone))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="این شماره برای مشاور دیگری در این دفتر ثبت شده است.") from exc
     db.refresh(agent)
     count = db.query(func.count(Listing.id)).filter(Listing.agent_id == agent.id).scalar() or 0
     return _agent_out(agent, int(count))

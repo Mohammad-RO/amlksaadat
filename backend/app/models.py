@@ -71,11 +71,12 @@ class SuperadminAuditEvent(Base):
 
 class Agent(Base):
     __tablename__ = "agents"
+    __table_args__ = (UniqueConstraint("office_id", "phone", name="uq_agents_office_phone"),)
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    phone: Mapped[str] = mapped_column(String(11), unique=True, index=True, nullable=False)
+    phone: Mapped[str] = mapped_column(String(11), index=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -95,8 +96,9 @@ class LoginChallengeFields:
 class AgentLoginChallenge(LoginChallengeFields, Base):
     __tablename__ = "agent_login_challenges"
 
-    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
-    phone: Mapped[str] = mapped_column(String(11), nullable=False)
+    phone: Mapped[str] = mapped_column(String(11), primary_key=True)
+    # Preserve the digest binding of codes issued before phone-based challenges.
+    subject: Mapped[str] = mapped_column(String(32), nullable=False)
 
 
 class AdminLoginChallenge(LoginChallengeFields, Base):
