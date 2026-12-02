@@ -145,6 +145,38 @@ class OfficesTest(unittest.TestCase):
         for phone in office["admin_phones"]:
             self.assertEqual(self.verify_admin(phone)["name"], "Shared office")
 
+    def test_phone_format_is_validated_when_creating_and_editing_offices_and_agents(self):
+        root = self.superadmin()
+        self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)
+        admin_headers = self.headers(self.verify_admin(self.first_phone)["token"])
+        agents_url = "/api/admin/agents"
+        created = self.client.post(agents_url, headers=admin_headers, json={
+            "name": "First agent", "phone": "+۹۸ ۹۱۲-۰۰۰-۰۱۰۲",
+        })
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["phone"], self.second_phone)
+        agent_url = f"{agents_url}/{created.json()['id']}"
+
+        for invalid in ("نام 09120000103", "02122223333", "+09120000103", "0912-000-103"):
+            with self.subTest(phone=invalid):
+                create_office = self.client.post(self.offices_url, headers=root, json={
+                    "name": "Invalid office", "admin_phones": [self.first_phone, invalid],
+                })
+                self.assertEqual(create_office.status_code, 400)
+                self.assertEqual(self.update_phones(root, 1, [invalid]).status_code, 400)
+                create_agent = self.client.post(agents_url, headers=admin_headers, json={
+                    "name": "Invalid agent", "phone": invalid,
+                })
+                self.assertEqual(create_agent.status_code, 400)
+                self.assertEqual(self.client.patch(agent_url, headers=admin_headers, json={
+                    "phone": invalid,
+                }).status_code, 400)
+
+        offices_list = self.client.get(self.offices_url, headers=root).json()
+        self.assertEqual([office["admin_phones"] for office in offices_list], [[self.first_phone]])
+        agents_list = self.client.get(agents_url, headers=admin_headers).json()
+        self.assertEqual([agent["phone"] for agent in agents_list], [self.second_phone])
+
     def test_shared_phone_selects_only_allowed_office_after_one_code(self):
         root = self.superadmin()
         self.assertEqual(self.update_phones(root, 1, [self.first_phone]).status_code, 200)

@@ -41,6 +41,17 @@ def normalize_phone(raw: str) -> str:
     return digits
 
 
+def normalize_registered_mobile(raw: str) -> str:
+    value = to_english_digits(raw).strip()
+    # Allow grouping spaces and hyphens between digits, along with Iranian dialing prefixes.
+    if re.fullmatch(r"\+?[0-9]+(?:[ \t\u00a0\u202f-]+[0-9]+)*", value):
+        compact = re.sub(r"[ \t\u00a0\u202f-]", "", value)
+        match = re.fullmatch(r"(?:0|(?:\+|00)?98)?(9[0-9]{9})", compact)
+        if match:
+            return "0" + match[1]
+    raise ValueError("شماره موبایل ایران را مانند 09121234567 وارد کنید.")
+
+
 def extract_divar_token(url: str) -> str | None:
     text = (url or "").strip()
     if not text:

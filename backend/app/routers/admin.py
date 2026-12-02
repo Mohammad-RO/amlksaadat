@@ -34,7 +34,7 @@ from app.services.divar_panel import (
     start_divar_login,
 )
 from app.services.llm import get_description_template, save_description_template
-from app.utils import format_jalali, normalize_phone
+from app.utils import format_jalali, normalize_registered_mobile
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def list_agents(db: Session = Depends(get_db)) -> list[AgentOut]:
 @router.post("/agents", response_model=AgentOut, status_code=201)
 def create_agent(body: AgentCreate, db: Session = Depends(get_db)) -> AgentOut:
     try:
-        phone = normalize_phone(body.phone)
+        phone = normalize_registered_mobile(body.phone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if db.query(Agent).filter(Agent.phone == phone).first():
@@ -112,7 +112,7 @@ def update_agent(agent_id: int, body: AgentUpdate, db: Session = Depends(get_db)
         agent.name = body.name.strip()
     if body.phone is not None:
         try:
-            phone = normalize_phone(body.phone)
+            phone = normalize_registered_mobile(body.phone)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         taken = db.query(Agent).filter(Agent.phone == phone, Agent.id != agent.id).first()

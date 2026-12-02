@@ -6,7 +6,7 @@ from app.database import get_db, write_transaction
 from app.deps import require_superadmin
 from app.models import Office, OfficeAdminAccess
 from app.schemas import OfficeAdminPhones, OfficeCreate, OfficeOut
-from app.utils import normalize_phone
+from app.utils import normalize_registered_mobile
 
 router = APIRouter(prefix="/superadmin/offices", tags=["offices"], dependencies=[Depends(require_superadmin)])
 
@@ -18,7 +18,7 @@ def list_offices(db: Session = Depends(get_db)):
 
 def _normalize_admin_phones(phones: list[str]) -> set[str]:
     try:
-        return {normalize_phone(phone) for phone in phones}
+        return {normalize_registered_mobile(phone) for phone in phones}
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 

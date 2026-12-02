@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError, clearToken, createAgent, listAgents, systemHealth, updateAgent } from "../api";
 import type { Agent } from "../types";
 import { HouseIcon, LogoMark, LogoutIcon, PencilIcon, UserIcon } from "../icons";
+import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import { DescriptionTemplateSection } from "./DescriptionTemplateSection";
 import { DivarColleaguesSection } from "./DivarColleaguesSection";
 
@@ -32,10 +33,15 @@ export function AdminPage() {
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
+    const mobile = normalizeRegisteredMobile(phone);
+    if (!mobile) {
+      setError(mobileFormatError);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await createAgent(name.trim(), phone.trim());
+      await createAgent(name.trim(), mobile);
       setName("");
       setPhone("");
       await refresh();
@@ -48,9 +54,14 @@ export function AdminPage() {
 
   async function saveEdit(event: FormEvent) {
     event.preventDefault();
+    const mobile = normalizeRegisteredMobile(edit.phone);
+    if (!mobile) {
+      setError(mobileFormatError);
+      return;
+    }
     setError("");
     try {
-      await updateAgent(edit.id, { name: edit.name.trim(), phone: edit.phone.trim() });
+      await updateAgent(edit.id, { name: edit.name.trim(), phone: mobile });
       setEdit(emptyEdit);
       await refresh();
     } catch (err) {
@@ -137,7 +148,7 @@ export function AdminPage() {
           مشاوران خارج از پنل دیوار
         </button>
       </div>
-      {error && <p className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
 
       {tab === "divar" ? (
         <DivarColleaguesSection />
@@ -156,6 +167,11 @@ export function AdminPage() {
             <input
               className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
               placeholder="شماره موبایل"
+              aria-label="شماره موبایل مشاور"
+              type="tel"
+              autoComplete="off"
+              dir="ltr"
+              maxLength={32}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
               required
@@ -209,7 +225,17 @@ export function AdminPage() {
           {edit.id > 0 && (
             <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-[28px] border border-panel-line bg-white p-5 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-[1fr_1fr_auto_auto]">
               <input className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} required />
-              <input className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine" value={edit.phone} onChange={(event) => setEdit({ ...edit, phone: event.target.value })} required />
+              <input
+                className="rounded-2xl border border-panel-line bg-panel-tint px-4 py-3 outline-none focus:border-pine"
+                aria-label="شماره موبایل مشاور"
+                type="tel"
+                autoComplete="off"
+                dir="ltr"
+                maxLength={32}
+                value={edit.phone}
+                onChange={(event) => setEdit({ ...edit, phone: event.target.value })}
+                required
+              />
               <button className="rounded-full bg-pine px-4 py-3 text-white hover:bg-pine-dark">ذخیره</button>
               <button type="button" className="rounded-full border border-panel-line bg-white px-4 py-3 text-pine" onClick={() => setEdit(emptyEdit)}>
                 بستن
