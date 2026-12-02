@@ -2,7 +2,11 @@ import type { Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh,
 
 const TOKEN_KEY = "amlak_token";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, readonly retryAfter = 0) {
+    super(message);
+  }
+}
 
 export function token() {
   return localStorage.getItem(TOKEN_KEY);
@@ -26,7 +30,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = typeof body.detail === "string" ? body.detail : "خطا در ارتباط با سرور";
-    throw new ApiError(detail);
+    throw new ApiError(detail, Number(response.headers.get("Retry-After")) || 0);
   }
   return body as T;
 }
@@ -40,10 +44,17 @@ export async function loginAdmin(username: string, password: string) {
   return data;
 }
 
-export async function loginAgent(phone: string) {
-  const data = await request<{ token: string; role: Role; name: string }>("/auth/agent", {
+export function sendAgentOtp(phone: string) {
+  return request<{ challenge_id: string; expires_in: number; resend_after: number }>("/auth/agent/send-otp", {
     method: "POST",
     body: JSON.stringify({ phone }),
+  });
+}
+
+export async function loginAgent(phone: string, challengeId: string, code: string) {
+  const data = await request<{ token: string; role: Role; name: string }>("/auth/agent", {
+    method: "POST",
+    body: JSON.stringify({ phone, challenge_id: challengeId, code }),
   });
   saveToken(data.token);
   return data;

@@ -2,12 +2,12 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
+from sqlalchemy import delete, func
 from sqlalchemy.orm import Session
 
 from app.database import get_db, office_id
 from app.deps import require_admin
-from app.models import Agent, DivarColleague, DivarConnection, Listing
+from app.models import Agent, AgentLoginChallenge, DivarColleague, DivarConnection, Listing
 from app.schemas import (
     AgentCreate,
     AgentOut,
@@ -104,9 +104,10 @@ def create_agent(body: AgentCreate, db: Session = Depends(get_db)) -> AgentOut:
 
 @router.patch("/agents/{agent_id}", response_model=AgentOut)
 def update_agent(agent_id: int, body: AgentUpdate, db: Session = Depends(get_db)) -> AgentOut:
-    agent = db.get(Agent, agent_id)
+    agent = db.get(Agent, agent_id, with_for_update=True)
     if agent is None or agent.office_id != office_id(db):
         raise HTTPException(status_code=404, detail="مشاور پیدا نشد.")
+    previous_phone = agent.phone
     if body.name is not None:
         agent.name = body.name.strip()
     if body.phone is not None:
@@ -121,6 +122,9 @@ def update_agent(agent_id: int, body: AgentUpdate, db: Session = Depends(get_db)
     if body.is_active is not None:
         agent.is_active = body.is_active
     agent.updated_at = datetime.now(timezone.utc)
+    if previous_phone != agent.phone or body.is_active is False:
+        db.flush()
+        db.execute(delete(AgentLoginChallenge).filter_by(agent_id=agent_id))
     db.commit()
     db.refresh(agent)
     count = db.query(func.count(Listing.id)).filter(Listing.agent_id == agent.id).scalar() or 0

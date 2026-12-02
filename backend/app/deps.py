@@ -52,6 +52,8 @@ def require_agent(
     agent = db.get(Agent, int(payload["sub"]))
     if agent is None or not agent.is_active:
         raise HTTPException(status_code=401, detail="این شماره مجاز نیست یا غیرفعال شده است.")
+    if payload.get("verified_phone") != agent.phone:
+        raise HTTPException(status_code=401, detail="لطفاً دوباره با کد پیامکی وارد شوید.")
     db.info["office_id"] = agent.office_id
     return agent
 

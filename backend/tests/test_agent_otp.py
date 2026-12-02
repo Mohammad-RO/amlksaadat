@@ -1,0 +1,199 @@
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import URL, create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.config import settings
+from app.database import Base, get_db
+from app.errors import AppError
+from app.main import handle_app_error
+from app.models import Agent, AgentLoginChallenge, Office
+from app.routers import admin, auth
+from app.security import create_token
+from app.services.agent_otp import CODE_LIFETIME, MAX_ATTEMPTS, RESEND_DELAY
+from app.services.sms import send_login_code
+
+
+class AgentOtpTest(unittest.TestCase):
+    phone = "09120000001"
+    disabled_phone = "09120000002"
+    send_url = "/api/auth/agent/send-otp"
+    login_url = "/api/auth/agent"
+
+    def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        directory = resources.enter_context(TemporaryDirectory())
+        engine = create_engine(URL.create("sqlite", database=str(Path(directory) / "otp.db")))
+        resources.callback(engine.dispose)
+        Base.metadata.create_all(engine)
+        self.sessions = sessionmaker(bind=engine)
+        with self.sessions.begin() as db:
+            db.add(Office(id=1, name="Test office", username="test", password_hash="unused"))
+            db.add_all([
+                Agent(id=1, name="Active agent", phone=self.phone, office_id=1),
+                Agent(id=2, name="Disabled agent", phone=self.disabled_phone, office_id=1, is_active=False),
+            ])
+
+        def db_override():
+            with self.sessions() as db:
+                yield db
+
+        app = FastAPI()
+        app.add_exception_handler(AppError, handle_app_error)
+        app.include_router(auth.router, prefix="/api")
+        app.include_router(admin.router, prefix="/api")
+        app.dependency_overrides[get_db] = db_override
+        self.client = resources.enter_context(TestClient(app))
+        resources.enter_context(patch.object(settings, "secret_key", "test-signing-key"))
+        resources.enter_context(patch.object(settings, "kavenegar_api_key", SecretStr("fake-key")))
+        resources.enter_context(patch.object(settings, "kavenegar_template", "agent-login"))
+        self.send_sms = resources.enter_context(patch("app.services.agent_otp.send_login_code"))
+        self.clock = 1_800_000_000
+        resources.enter_context(patch("app.services.agent_otp.time", side_effect=lambda: self.clock))
+
+    def send(self, phone=None):
+        return self.client.post(self.send_url, json={"phone": phone or self.phone})
+
+    def challenge(self):
+        result = self.send()
+        self.assertEqual(result.status_code, 202)
+        return result.json()["challenge_id"], self.send_sms.call_args.args[1]
+
+    def login(self, challenge_id, code, phone=None):
+        return self.client.post(self.login_url, json={
+            "phone": phone or self.phone, "challenge_id": challenge_id, "code": code,
+        })
+
+    def test_phone_only_and_old_tokens_cannot_grant_a_session(self):
+        self.assertEqual(self.client.post(self.login_url, json={"phone": self.phone}).status_code, 422)
+        legacy = create_token("1", "agent", "Active agent")
+        response = self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {legacy}"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_only_active_number_receives_code_and_otp_can_be_used_once(self):
+        disabled = self.send(self.disabled_phone)
+        unknown = self.send("09120000003")
+        self.assertEqual([disabled.status_code, unknown.status_code], [202, 202])
+        self.send_sms.assert_not_called()
+        self.assertEqual(self.login(unknown.json()["challenge_id"], "000000", "09120000003").status_code, 401)
+        challenge = self.send("+۹۸ ۹۱۲ ۰۰۰ ۰۰۰۱")
+        self.assertEqual(challenge.status_code, 202)
+        phone, code = self.send_sms.call_args.args
+        self.assertEqual(phone, self.phone)
+        challenge_id = challenge.json()["challenge_id"]
+        self.assertNotIn("code", challenge.json())
+        with self.sessions() as db:
+            self.assertNotEqual(db.get(AgentLoginChallenge, 1).code_digest, code)
+        response = self.login(challenge_id, code.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], "agent")
+        token = response.json()["token"]
+        self.assertEqual(self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code, 200)
+        self.assertEqual(self.login(challenge_id, code).status_code, 401)
+
+    def test_resend_invalidates_the_previous_challenge_and_new_code_expires(self):
+        previous, previous_code = self.challenge()
+        limited = self.send("+989120000001")
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.headers["Retry-After"], str(RESEND_DELAY))
+        self.clock += RESEND_DELAY
+        challenge, code = self.challenge()
+        self.assertNotEqual(previous, challenge)
+        self.assertEqual(self.login(previous, previous_code).status_code, 401)
+        self.clock += CODE_LIFETIME
+        self.assertEqual(self.login(challenge, code).status_code, 401)
+
+    def test_limits_wrong_attempts_and_sms_volume(self):
+        challenge, code = self.challenge()
+        wrong_code = "111111" if code == "000000" else "000000"
+        for _ in range(MAX_ATTEMPTS):
+            self.assertEqual(self.login(challenge, wrong_code).status_code, 401)
+        self.assertEqual(self.login(challenge, code).status_code, 401)
+        for _ in range(4):
+            self.clock += RESEND_DELAY
+            self.challenge()
+        self.clock += RESEND_DELAY
+        self.assertEqual(self.send().status_code, 429)
+        self.assertEqual(self.send_sms.call_count, 5)
+
+    def test_ip_limit_applies_across_phone_numbers(self):
+        for index in range(30):
+            self.assertEqual(self.send(f"093500000{index:02}").status_code, 202)
+        self.assertEqual(self.send().status_code, 429)
+        self.send_sms.assert_not_called()
+
+    def test_provider_failure_never_activates_a_pending_code(self):
+        self.send_sms.side_effect = AppError("Provider unavailable", status_code=502)
+        self.assertEqual(self.send().status_code, 502)
+        with self.sessions() as db:
+            challenge_id = db.get(AgentLoginChallenge, 1).challenge_id
+        self.assertEqual(self.login(challenge_id, self.send_sms.call_args.args[1]).status_code, 401)
+        self.clock += RESEND_DELAY
+        self.send_sms.side_effect = None
+        challenge, code = self.challenge()
+        self.assertEqual(self.login(challenge, code).status_code, 200)
+
+    def test_missing_sms_configuration_returns_the_same_error_for_all_numbers(self):
+        with patch.object(settings, "kavenegar_api_key", SecretStr("")):
+            results = [self.send(phone) for phone in (self.phone, self.disabled_phone)]
+        self.assertEqual([result.status_code for result in results], [503, 503])
+        self.assertEqual(results[0].json(), results[1].json())
+        self.send_sms.assert_not_called()
+
+    def test_deactivating_and_reactivating_cancels_the_pending_code(self):
+        challenge, code = self.challenge()
+        headers = {"Authorization": f"Bearer {create_token('1', 'admin', 'Test office')}"}
+        for active in (False, True):
+            response = self.client.patch("/api/admin/agents/1", headers=headers, json={"is_active": active})
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.login(challenge, code).status_code, 401)
+
+    def test_concurrent_verification_issues_only_one_session(self):
+        challenge, code = self.challenge()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.login, challenge, code)
+            second = pool.submit(self.login, challenge, code)
+            self.assertCountEqual([first.result().status_code, second.result().status_code], [200, 401])
+
+    def test_concurrent_requests_for_the_same_phone_send_only_one_sms(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.send)
+            second = pool.submit(self.send)
+            self.assertCountEqual([first.result().status_code, second.result().status_code], [202, 429])
+        self.send_sms.assert_called_once()
+
+
+class SmsTest(unittest.TestCase):
+    def test_kavenegar_lookup_and_provider_error_inside_http_success(self):
+        with (
+            patch.object(settings, "kavenegar_api_key", SecretStr("fake-key")),
+            patch.object(settings, "kavenegar_template", "agent-login"),
+            patch("app.services.sms.HTTPSConnection") as connect,
+        ):
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"return":{"status":200}}'
+            send_login_code("09120000001", "012345")
+            connection.request.assert_called_once_with(
+                "POST",
+                "/v1/fake-key/verify/lookup.json",
+                "receptor=09120000001&token=012345&template=agent-login",
+                {"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            response.read.return_value = b'{"return":{"status":424}}'
+            with self.assertLogs("app.services.sms", level="WARNING") as logs:
+                with self.assertRaises(AppError) as failure:
+                    send_login_code("09120000001", "012345")
+            self.assertEqual(failure.exception.status_code, 502)
+            self.assertNotIn("fake-key", str(logs.output))
+            self.assertNotIn("012345", str(logs.output))

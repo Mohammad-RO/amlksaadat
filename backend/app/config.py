@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     admin_password: str = "admin123"
     superadmin_username: str = "superadmin"
     superadmin_password: str = ""
+    kavenegar_api_key: SecretStr = SecretStr("")
+    kavenegar_template: str = ""
     telegram_bot_token: str = ""
     telegram_archive_chat_id: str = ""
     llm_base_url: str = "https://api.gapgpt.app/v1"

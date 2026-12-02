@@ -36,13 +36,15 @@ def signing_key() -> str:
     return local_secret("session-signing-key")
 
 
-def create_token(subject: str, role: str, name: str) -> str:
+def create_token(subject: str, role: str, name: str, *, verified_phone: str | None = None) -> str:
     payload = {
         "sub": subject,
         "role": role,
         "name": name,
         "exp": datetime.now(timezone.utc) + timedelta(days=TOKEN_DAYS),
     }
+    if verified_phone is not None:
+        payload["verified_phone"] = verified_phone
     return jwt.encode(payload, signing_key(), algorithm=ALGORITHM)
 
 

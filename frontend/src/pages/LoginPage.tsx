@@ -1,23 +1,98 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, loginAdmin, loginAgent } from "../api";
+import { ApiError, loginAdmin, loginAgent, sendAgentOtp } from "../api";
+
+type OtpChallenge = {
+  id: string;
+  expiresAt: number;
+  resendAt: number;
+};
+
+function normalizeCode(value: string) {
+  return value
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[^0-9]/g, "")
+    .slice(0, 6);
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<"agent" | "admin">("admin");
   const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+  const [now, setNow] = useState(Date.now);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"send" | "login" | null>(null);
+
+  const expiresIn = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
+  const resendIn = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
+  const actionLabel = mode === "agent" && !challenge ? "دریافت کد پیامکی" : "ورود";
+
+  useEffect(() => {
+    if (!challenge) return;
+    const end = Math.max(challenge.expiresAt, challenge.resendAt);
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= end) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [challenge]);
+
+  function resetChallenge() {
+    setChallenge(null);
+    setCode("");
+    setError("");
+  }
+
+  function switchMode(nextMode: typeof mode) {
+    if (nextMode === mode) return;
+    resetChallenge();
+    setMode(nextMode);
+  }
+
+  async function sendCode() {
+    setBusy("send");
+    setError("");
+    try {
+      const result = await sendAgentOtp(phone);
+      const receivedAt = Date.now();
+      setNow(receivedAt);
+      setChallenge({
+        id: result.challenge_id,
+        expiresAt: receivedAt + result.expires_in * 1000,
+        resendAt: receivedAt + result.resend_after * 1000,
+      });
+      setCode("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "ارسال کد انجام نشد. دوباره تلاش کنید.");
+      if (challenge && err instanceof ApiError && err.retryAfter > 0) {
+        const receivedAt = Date.now();
+        setNow(receivedAt);
+        setChallenge({ ...challenge, resendAt: receivedAt + err.retryAfter * 1000 });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    if (mode === "agent" && !challenge) {
+      await sendCode();
+      return;
+    }
+    if (challenge && (code.length !== 6 || Date.now() >= challenge.expiresAt)) return;
+    setBusy("login");
     setError("");
     try {
-      if (mode === "agent") {
-        await loginAgent(phone);
+      if (mode === "agent" && challenge) {
+        await loginAgent(phone, challenge.id, code);
         navigate("/panel");
       } else {
         const session = await loginAdmin(username, password);
@@ -26,7 +101,7 @@ export function LoginPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود انجام نشد.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -63,29 +138,74 @@ export function LoginPage() {
           <div className="mt-6 flex rounded-full bg-white/50 p-1 text-sm">
             <button
               type="button"
+              disabled={busy !== null}
               className={`flex-1 rounded-full px-3 py-2 ${mode === "admin" ? "bg-pine text-white" : "text-ink/70"}`}
-              onClick={() => setMode("admin")}
+              onClick={() => switchMode("admin")}
             >
               ادمین
             </button>
             <button
               type="button"
+              disabled={busy !== null}
               className={`flex-1 rounded-full px-2 py-2 leading-5 ${mode === "agent" ? "bg-pine text-white" : "text-ink/70"}`}
-              onClick={() => setMode("agent")}
+              onClick={() => switchMode("agent")}
             >
               مشاور خارج از پنل دیوار
             </button>
           </div>
 
-          {mode === "agent" ? (
+          {mode === "agent" && challenge ? (
+            <div className="mt-6 space-y-4">
+              <p className="text-sm leading-7 text-ink/70">
+                اگر شمارهٔ <bdi dir="ltr">{phone}</bdi> ثبت و فعال باشد، کد ورود به آن پیامک می‌شود.
+              </p>
+              <label className="block text-sm">
+                کد تأیید ۶ رقمی
+                <input
+                  autoComplete="one-time-code"
+                  className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 text-center tracking-widest outline-none focus:border-[#1f8a45]"
+                  dir="ltr"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  value={code}
+                  onChange={(event) => {
+                    setCode(normalizeCode(event.target.value));
+                    setError("");
+                  }}
+                  readOnly={busy !== null}
+                  required
+                />
+              </label>
+              <p className="text-sm text-ink/70">
+                {expiresIn > 0 ? `اعتبار کد: ${expiresIn} ثانیه` : "اعتبار کد به پایان رسیده است."}
+              </p>
+              <div className="flex flex-wrap justify-between gap-3 text-sm text-pine">
+                <button type="button" className="underline" disabled={busy !== null} onClick={resetChallenge}>
+                  تغییر شماره
+                </button>
+                <button
+                  type="button"
+                  className="underline disabled:text-ink/50 disabled:no-underline"
+                  disabled={busy !== null || resendIn > 0}
+                  onClick={sendCode}
+                >
+                  {resendIn > 0 ? `ارسال مجدد تا ${resendIn} ثانیه دیگر` : "ارسال مجدد کد"}
+                </button>
+              </div>
+            </div>
+          ) : mode === "agent" ? (
             <label className="mt-6 block text-sm">
               شماره موبایل
               <input
                 className="mt-2 w-full rounded-2xl border border-[#1e4a38]/30 bg-white px-4 py-3 text-base shadow-[inset_0_1px_2px_rgba(30,74,56,0.06)] outline-none focus:border-[#1f8a45]"
+                autoComplete="tel"
                 inputMode="tel"
+                type="tel"
+                maxLength={32}
                 placeholder="0912xxxxxxx"
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
+                readOnly={busy !== null}
                 required
               />
             </label>
@@ -113,17 +233,17 @@ export function LoginPage() {
             </div>
           )}
 
-          {error && <p className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
+          {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
 
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy !== null || (challenge !== null && (expiresIn === 0 || code.length !== 6))}
             className="mt-6 w-full rounded-2xl border border-white/40 bg-[#1f8a45]/75 px-4 py-3 font-medium text-white shadow-[0_10px_28px_rgba(31,138,69,0.28),inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl disabled:opacity-60"
           >
-            {busy ? "در حال بررسی..." : "ورود"}
+            {busy === "send" ? "در حال ارسال کد..." : busy === "login" ? "در حال بررسی..." : actionLabel}
           </button>
-          {mode === "agent" && (
-            <p className="mt-4 text-sm leading-7 text-ink/60">رمز عبور لازم نیست. فقط شماره‌ای که ادمین فعال کرده باشد وارد می‌شود.</p>
+          {mode === "agent" && !challenge && (
+            <p className="mt-4 text-sm leading-7 text-ink/60">شماره‌ای را وارد کنید که مدیر دفتر ثبت و فعال کرده است.</p>
           )}
         </form>
       </section>

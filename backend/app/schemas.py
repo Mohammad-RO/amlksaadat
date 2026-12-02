@@ -22,8 +22,19 @@ class AdminLogin(BaseModel):
     password: str
 
 
-class AgentLogin(BaseModel):
-    phone: str
+class AgentOtpRequest(BaseModel):
+    phone: str = Field(max_length=32)
+
+
+class AgentOtpOut(BaseModel):
+    challenge_id: str
+    expires_in: int
+    resend_after: int
+
+
+class AgentLogin(AgentOtpRequest):
+    challenge_id: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
+    code: str = Field(max_length=16)
 
 
 class TokenOut(BaseModel):

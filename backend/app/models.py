@@ -36,6 +36,26 @@ class Agent(Base):
     listings: Mapped[list["Listing"]] = relationship(back_populates="agent")
 
 
+class AgentLoginChallenge(Base):
+    __tablename__ = "agent_login_challenges"
+
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    phone: Mapped[str] = mapped_column(String(11), nullable=False)
+    challenge_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    code_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    attempts_left: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class AgentOtpLimit(Base):
+    __tablename__ = "agent_otp_limits"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False)
+    resets_at: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    next_allowed_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class Listing(Base):
     __tablename__ = "listings"
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), default=1, index=True, nullable=False)
