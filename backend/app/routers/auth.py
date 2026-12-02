@@ -21,7 +21,6 @@ from app.security import OFFICE_SELECTION_ROLE, create_office_selection_token, c
 from app.services.login_otp import (
     CODE_LIFETIME,
     OTP_DIGITS,
-    RESEND_DELAY,
     OtpRole,
     OtpThrottled,
     request_login_otp,
@@ -50,7 +49,9 @@ def _send_otp(role: OtpRole, body: OtpRequest, request: Request, db: Session) ->
             detail=f"لطفاً {exc.retry_after} ثانیه دیگر برای ارسال کد تلاش کنید.",
             headers={"Retry-After": str(exc.retry_after)},
         ) from exc
-    return OtpOut(challenge_id=challenge_id, expires_in=CODE_LIFETIME, resend_after=RESEND_DELAY)
+    if challenge_id is None:
+        raise HTTPException(status_code=404, detail="این شماره برای ورود به این بخش ثبت نشده یا غیرفعال است.")
+    return OtpOut(challenge_id=challenge_id, expires_in=CODE_LIFETIME, resend_after=CODE_LIFETIME)
 
 
 def _verify_otp(role: OtpRole, body: OtpLogin, db: Session) -> tuple[str, str]:

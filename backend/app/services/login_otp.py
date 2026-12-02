@@ -12,9 +12,8 @@ from app.models import AdminLoginChallenge, Agent, AgentLoginChallenge, OfficeAd
 from app.security import signing_key
 from app.services.sms import check_login_sms_configured, send_login_code
 
-CODE_LIFETIME = 120
+CODE_LIFETIME = 100
 OTP_DIGITS = 5
-RESEND_DELAY = 60
 MAX_ATTEMPTS = 5
 OtpRole = Literal["agent", "admin"]
 
@@ -46,7 +45,7 @@ def _challenge_model_and_key(role: OtpRole, subject: str):
     return AgentLoginChallenge, {"agent_id": int(subject)}
 
 
-def _take_send_slot(db: Session, key: str, now: int, maximum: int, window: int, cooldown: int = 0) -> None:
+def _take_send_slot(db: Session, key: str, now: int, maximum: int | None, window: int, cooldown: int = 0) -> str:
     # Keep the existing key namespace so both login roles share the current SMS limits.
     key = _digest(f"agent-otp:limit:{key}")
     limit = db.get(OtpSendLimit, key, with_for_update=True)
@@ -62,34 +61,37 @@ def _take_send_slot(db: Session, key: str, now: int, maximum: int, window: int, 
             if limit is None:
                 raise
         else:
-            return
+            return key
 
-    if limit.resets_at <= now:
+    if limit.resets_at <= now or maximum is None:
         limit.count = 0
         limit.resets_at = now + window
     retry_at = limit.next_allowed_at
-    if limit.count >= maximum:
+    if maximum is not None and limit.count >= maximum:
         retry_at = max(retry_at, limit.resets_at)
     if retry_at > now:
         raise OtpThrottled(retry_at - now)
     limit.count += 1
     limit.next_allowed_at = now + cooldown
+    return key
 
 
-def request_login_otp(db: Session, role: OtpRole, phone: str, client_host: str) -> str:
-    check_login_sms_configured()
-    challenge_id = secrets.token_urlsafe(24)
+def request_login_otp(db: Session, role: OtpRole, phone: str, client_host: str) -> str | None:
     with write_transaction(db):
         now = int(time())
         db.execute(
             delete(OtpSendLimit).where(OtpSendLimit.resets_at <= now, OtpSendLimit.next_allowed_at <= now)
         )
         _take_send_slot(db, f"ip:{client_host}", now, maximum=30, window=900)
-        _take_send_slot(db, f"phone:{phone}", now, maximum=5, window=3600, cooldown=RESEND_DELAY)
         subject = _active_subject(db, role, phone)
         if subject is None:
-            return challenge_id
+            return None
 
+        check_login_sms_configured()
+        phone_limit_key = _take_send_slot(
+            db, f"phone:{phone}", now, maximum=None, window=CODE_LIFETIME, cooldown=CODE_LIFETIME,
+        )
+        challenge_id = secrets.token_urlsafe(24)
         model, key = _challenge_model_and_key(role, subject)
         challenge = db.get(model, key, with_for_update=True)
         if challenge is None:
@@ -105,10 +107,17 @@ def request_login_otp(db: Session, role: OtpRole, phone: str, client_host: str) 
     # Commit the reservation before contacting Kavenegar. A pending code cannot be used to log in.
     send_login_code(phone, code)
     with db.begin():
+        expires_at = int(time()) + CODE_LIFETIME
+        # Keep the send cooldown aligned with the expiry of this successfully sent code.
+        db.execute(
+            update(OtpSendLimit)
+            .filter_by(key=phone_limit_key, next_allowed_at=now + CODE_LIFETIME)
+            .values(next_allowed_at=expires_at)
+        )
         db.execute(
             update(model)
             .filter_by(**key, challenge_id=challenge_id)
-            .values(expires_at=int(time()) + CODE_LIFETIME)
+            .values(expires_at=expires_at)
         )
     return challenge_id
 

@@ -15,10 +15,10 @@ from app.config import settings
 from app.database import Base, get_db
 from app.errors import AppError
 from app.main import handle_app_error
-from app.models import Agent, AgentLoginChallenge, Office, OfficeAdminAccess
+from app.models import Agent, AgentLoginChallenge, Office, OfficeAdminAccess, OtpSendLimit
 from app.routers import admin, auth
 from app.security import create_token
-from app.services.login_otp import CODE_LIFETIME, MAX_ATTEMPTS, RESEND_DELAY
+from app.services.login_otp import CODE_LIFETIME, MAX_ATTEMPTS, _digest
 from app.services.sms import send_login_code
 
 
@@ -87,9 +87,10 @@ class AgentOtpTest(unittest.TestCase):
             db.get(Agent, 1).office_id = 2
         disabled = self.send(self.disabled_phone)
         unknown = self.send("09120000003")
-        self.assertEqual([disabled.status_code, unknown.status_code], [202, 202])
+        self.assertEqual([disabled.status_code, unknown.status_code], [404, 404])
+        self.assertEqual(disabled.json(), unknown.json())
+        self.assertNotIn("challenge_id", unknown.json())
         self.send_sms.assert_not_called()
-        self.assertEqual(self.login(unknown.json()["challenge_id"], "00000", "09120000003").status_code, 401)
         with patch("app.services.login_otp.secrets.randbelow", return_value=1234):
             challenge = self.send("+۹۸ ۹۱۲ ۰۰۰ ۰۰۰۱")
         self.assertEqual(challenge.status_code, 202)
@@ -101,6 +102,7 @@ class AgentOtpTest(unittest.TestCase):
         with self.sessions() as db:
             self.assertNotEqual(db.get(AgentLoginChallenge, 1).code_digest, code)
         self.assertEqual(self.login(challenge_id, code + "0").status_code, 400)
+        self.clock += 99
         response = self.login(challenge_id, code.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["role"], "agent")
@@ -111,34 +113,61 @@ class AgentOtpTest(unittest.TestCase):
         self.assertEqual(session.json()["office_name"], "Second office")
         self.assertEqual(self.login(challenge_id, code).status_code, 401)
 
-    def test_resend_invalidates_the_previous_challenge_and_new_code_expires(self):
-        previous, previous_code = self.challenge()
+    def test_resend_is_available_when_the_code_expires_after_one_hundred_seconds(self):
+        def delayed_delivery(_phone, _code):
+            self.clock += 8
+
+        self.send_sms.side_effect = delayed_delivery
+        response = self.send()
+        self.assertEqual(response.status_code, 202)
+        challenge = response.json()
+        self.assertEqual((challenge["expires_in"], challenge["resend_after"]), (100, 100))
+        previous = challenge["challenge_id"]
+        previous_code = self.send_sms.call_args.args[1]
+        self.send_sms.side_effect = None
+
+        self.clock += 99
         limited = self.send("+989120000001")
         self.assertEqual(limited.status_code, 429)
-        self.assertEqual(limited.headers["Retry-After"], str(RESEND_DELAY))
-        self.clock += RESEND_DELAY
+        self.assertEqual(limited.headers["Retry-After"], "1")
+        self.clock += 1
+        self.assertEqual(self.login(previous, previous_code).status_code, 401)
         challenge, code = self.challenge()
         self.assertNotEqual(previous, challenge)
         self.assertEqual(self.login(previous, previous_code).status_code, 401)
         self.clock += CODE_LIFETIME
         self.assertEqual(self.login(challenge, code).status_code, 401)
 
-    def test_limits_wrong_attempts_and_sms_volume(self):
+    def test_limits_wrong_attempts_and_allows_resend_beyond_five_messages(self):
         challenge, code = self.challenge()
         wrong_code = "11111" if code == "00000" else "00000"
         for _ in range(MAX_ATTEMPTS):
             self.assertEqual(self.login(challenge, wrong_code).status_code, 401)
         self.assertEqual(self.login(challenge, code).status_code, 401)
-        for _ in range(4):
-            self.clock += RESEND_DELAY
+        for _ in range(5):
+            self.clock += CODE_LIFETIME
             self.challenge()
-        self.clock += RESEND_DELAY
-        self.assertEqual(self.send().status_code, 429)
-        self.assertEqual(self.send_sms.call_count, 5)
+        self.assertEqual(self.send_sms.call_count, 6)
+
+    def test_legacy_phone_quota_uses_only_the_remaining_cooldown(self):
+        with self.sessions.begin() as db:
+            db.add(OtpSendLimit(
+                key=_digest(f"agent-otp:limit:phone:{self.phone}"),
+                count=5,
+                resets_at=self.clock + 2360,
+                next_allowed_at=self.clock + 1,
+            ))
+        limited = self.send()
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.headers["Retry-After"], "1")
+        self.send_sms.assert_not_called()
+        self.clock += 1
+        self.challenge()
+        self.send_sms.assert_called_once()
 
     def test_ip_limit_applies_across_phone_numbers(self):
         for index in range(30):
-            self.assertEqual(self.send(f"093500000{index:02}").status_code, 202)
+            self.assertEqual(self.send(f"093500000{index:02}").status_code, 404)
         self.assertEqual(self.send().status_code, 429)
         self.send_sms.assert_not_called()
 
@@ -148,16 +177,15 @@ class AgentOtpTest(unittest.TestCase):
         with self.sessions() as db:
             challenge_id = db.get(AgentLoginChallenge, 1).challenge_id
         self.assertEqual(self.login(challenge_id, self.send_sms.call_args.args[1]).status_code, 401)
-        self.clock += RESEND_DELAY
+        self.clock += CODE_LIFETIME
         self.send_sms.side_effect = None
         challenge, code = self.challenge()
         self.assertEqual(self.login(challenge, code).status_code, 200)
 
-    def test_missing_sms_configuration_returns_the_same_error_for_all_numbers(self):
+    def test_unknown_number_is_rejected_even_without_sms_configuration(self):
         with patch.object(settings, "kavenegar_api_key", SecretStr("")):
             results = [self.send(phone) for phone in (self.phone, self.disabled_phone)]
-        self.assertEqual([result.status_code for result in results], [503, 503])
-        self.assertEqual(results[0].json(), results[1].json())
+        self.assertEqual([result.status_code for result in results], [503, 404])
         self.send_sms.assert_not_called()
 
     def test_deactivating_and_reactivating_cancels_the_pending_code(self):

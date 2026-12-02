@@ -15,7 +15,7 @@ from app.management import app as management_app
 from app.models import DivarConnection, Listing, SuperadminAuditEvent
 from app.security import create_token
 from app.services.divar_import import OfficeSync, drop_listings_outside
-from app.services.login_otp import RESEND_DELAY
+from app.services.login_otp import CODE_LIFETIME
 from app.services.matching import match_listings
 from app.services.superadmin import LOGIN_WINDOW, MAX_FAILURES, SESSION_DURATION
 
@@ -78,9 +78,11 @@ class OfficesTest(unittest.TestCase):
     def login_proof(self, phone, role="admin"):
         response = self.client.post(f"/api/auth/{role}/send-otp", json={"phone": phone})
         self.assertEqual(response.status_code, 202)
+        challenge = response.json()
+        self.assertEqual((challenge["expires_in"], challenge["resend_after"]), (100, 100))
         code = self.send_sms.call_args.args[1]
         self.assertRegex(code, r"^[0-9]{5}$")
-        return {"phone": phone, "challenge_id": response.json()["challenge_id"], "code": code}
+        return {"phone": phone, "challenge_id": challenge["challenge_id"], "code": code}
 
     def verify_admin(self, phone):
         response = self.client.post("/api/auth/admin", json=self.login_proof(phone))
@@ -293,18 +295,18 @@ class OfficesTest(unittest.TestCase):
     def test_password_only_and_agent_otp_cannot_grant_admin_access(self):
         self.superadmin()
         unknown = self.client.post("/api/auth/admin/send-otp", json={"phone": self.first_phone})
-        self.assertEqual(unknown.status_code, 202)
+        self.assertEqual(unknown.status_code, 404)
+        self.assertNotIn("challenge_id", unknown.json())
         self.send_sms.assert_not_called()
         self.assertEqual(self.client.post("/api/auth/admin", json={"username": "admin", "password": "admin123"}).status_code, 422)
         legacy = self.headers(create_token("1", "admin", "Old office"))
         self.assertEqual(self.client.get("/api/admin/agents", headers=legacy).status_code, 401)
         self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)
-        self.clock += RESEND_DELAY
         admin_headers = self.headers(self.verify_admin(self.first_phone)["token"])
         self.assertEqual(self.client.post("/api/admin/agents", headers=admin_headers, json={
             "name": "Agent with the same phone", "phone": self.first_phone,
         }).status_code, 201)
-        self.clock += RESEND_DELAY
+        self.clock += CODE_LIFETIME
         agent_proof = self.login_proof(self.first_phone, role="agent")
         self.assertEqual(self.client.post("/api/auth/admin", json=agent_proof).status_code, 401)
         self.assertEqual(self.client.post("/api/auth/agent", json=agent_proof).status_code, 200)

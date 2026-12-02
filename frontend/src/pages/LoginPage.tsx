@@ -36,7 +36,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState<"send" | "login" | null>(null);
 
   const expiresIn = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
-  const canResend = challenge !== null && now >= challenge.resendAt;
+  const canResend = challenge !== null && expiresIn === 0 && now >= challenge.resendAt;
   const needsOtp = !challenge && !officeSelection;
   const actionLabel = needsOtp ? "دریافت کد پیامکی" : "ورود";
 
@@ -79,6 +79,7 @@ export function LoginPage() {
       });
       setCode("");
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404) resetChallenge();
       setError(err instanceof ApiError ? err.message : "ارسال کد انجام نشد. دوباره تلاش کنید.");
       if (challenge && err instanceof ApiError && err.retryAfter > 0) {
         const receivedAt = Date.now();
@@ -194,7 +195,7 @@ export function LoginPage() {
           ) : challenge ? (
             <div className="mt-6 space-y-4">
               <p className="text-sm leading-7 text-ink/70">
-                اگر شمارهٔ <bdi dir="ltr">{phone}</bdi> ثبت و فعال باشد، کد ورود به آن پیامک می‌شود.
+                کد ورود به شمارهٔ <bdi dir="ltr">{phone}</bdi> پیامک شد.
               </p>
               <label className="block text-sm">
                 کد تأیید ۵ رقمی
@@ -220,14 +221,16 @@ export function LoginPage() {
                 <button type="button" className="underline" disabled={busy !== null} onClick={resetChallenge}>
                   تغییر شماره
                 </button>
-                <button
-                  type="button"
-                  className="underline disabled:text-ink/50 disabled:no-underline"
-                  disabled={busy !== null || !canResend}
-                  onClick={sendCode}
-                >
-                  ارسال مجدد کد
-                </button>
+                {canResend && (
+                  <button
+                    type="button"
+                    className="underline disabled:text-ink/50 disabled:no-underline"
+                    disabled={busy !== null}
+                    onClick={sendCode}
+                  >
+                    ارسال مجدد کد
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -241,7 +244,10 @@ export function LoginPage() {
                 maxLength={32}
                 placeholder="0912xxxxxxx"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setError("");
+                }}
                 readOnly={busy !== null}
                 required
               />
