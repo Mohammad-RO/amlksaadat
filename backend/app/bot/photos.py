@@ -1,9 +1,11 @@
+import asyncio
 import logging
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 from telegram import Bot, InputMediaPhoto
-from telegram.error import BadRequest, TelegramError
+from telegram.constants import MediaGroupLimit
+from telegram.error import BadRequest, RetryAfter, TelegramError
 
 from app.database import SessionLocal, write_transaction
 from app.models import TelegramPhotoCache
@@ -46,22 +48,29 @@ def _cache_photos(bot: Bot, office: int, photos, messages) -> None:
         logger.warning("Could not cache Telegram photo (%s)", type(exc).__name__)
 
 
-async def send_listing_photos(
+async def _deliver_photo_batch(bot: Bot, chat_id: int, photos: list[tuple[str, str | bytes]], **options):
+    if len(photos) == 1:
+        return [await bot.send_photo(chat_id, photos[0][1], **options)]
+    return await bot.send_media_group(chat_id, [InputMediaPhoto(content) for _, content in photos])
+
+
+async def _send_photo_batch(
     bot: Bot, office: int, chat_id: int, references: list[tuple[str, str]], **options,
 ) -> bool:
     for use_cache in (True, False):
         photos = []
-        for reference, url in references[:10]:
+        for reference, url in references:
             content = await _photo(bot, office, reference, url, use_cache)
             if content:
                 photos.append((reference, content))
         if not photos:
             return False
         try:
-            if len(photos) == 1:
-                messages = [await bot.send_photo(chat_id, photos[0][1], **options)]
-            else:
-                messages = await bot.send_media_group(chat_id, [InputMediaPhoto(content) for _, content in photos])
+            try:
+                messages = await _deliver_photo_batch(bot, chat_id, photos, **options)
+            except RetryAfter as exc:
+                await asyncio.sleep(exc.retry_after + 1)
+                messages = await _deliver_photo_batch(bot, chat_id, photos, **options)
         except BadRequest:
             if use_cache and any(isinstance(content, str) for _, content in photos):
                 continue
@@ -72,6 +81,18 @@ async def send_listing_photos(
         _cache_photos(bot, office, photos, messages)
         return True
     return False
+
+
+async def send_listing_photos(
+    bot: Bot, office: int, chat_id: int, references: list[tuple[str, str]], **options,
+) -> bool:
+    sent = False
+    batch_size = MediaGroupLimit.MAX_MEDIA_LENGTH
+    for start in range(0, len(references), batch_size):
+        batch = references[start:start + batch_size]
+        if await _send_photo_batch(bot, office, chat_id, batch, **options):
+            sent = True
+    return sent
 
 
 def listing_photo_references(file_ids: list[str], urls: list[str]) -> list[tuple[str, str]]:

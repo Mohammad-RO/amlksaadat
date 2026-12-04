@@ -10,6 +10,8 @@ from app.utils import parse_build_year, parse_number
 
 logger = logging.getLogger(__name__)
 
+MAX_LISTING_PHOTOS = 30
+
 BROWSER_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -392,7 +394,7 @@ def parse_divar_post(payload: dict) -> DivarPost:
         price=price_number,
         bedrooms=int(bedrooms_number) if bedrooms_number is not None else None,
         building_year=parse_build_year(year_raw),
-        image_urls=unique_images[:10],
+        image_urls=unique_images[:MAX_LISTING_PHOTOS],
         specs=specs,
         category=category,
         deal_type=deal_type,

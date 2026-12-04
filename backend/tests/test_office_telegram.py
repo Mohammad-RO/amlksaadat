@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from telegram.error import RetryAfter
 
 from app.bot.handlers import _save, _send_details, _session, _show_matches
 from app.bot.photos import send_listing_photos
@@ -139,3 +140,34 @@ class TelegramOfficeIsolationTest(unittest.IsolatedAsyncioTestCase):
         archive.get_file.assert_awaited_once_with("archive-file-id")
         self.assertEqual([call.args[1] for call in bot.send_photo.await_args_list],
                          [b"archived image", "destination-file-id"])
+
+
+class TelegramPhotoDeliveryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_photo_order_and_album_sizes(self):
+        for count, album_sizes in [(11, [10]), (12, [10, 2]), (30, [10, 10, 10])]:
+            with self.subTest(count=count):
+                file_ids = [f"photo-{index}" for index in range(count)]
+                references = [(file_id, "") for file_id in file_ids]
+                bot = SimpleNamespace(send_photo=AsyncMock(), send_media_group=AsyncMock(return_value=[]))
+                with patch("app.bot.photos._photo", new=AsyncMock(side_effect=file_ids)):
+                    self.assertTrue(await send_listing_photos(bot, 2, 42, references))
+
+                albums = [request.args[1] for request in bot.send_media_group.await_args_list]
+                self.assertEqual([len(album) for album in albums], album_sizes)
+                delivered = [photo.media for album in albums for photo in album]
+                delivered.extend(request.args[1] for request in bot.send_photo.await_args_list)
+                self.assertEqual(delivered, file_ids)
+
+    async def test_rate_limit_retries_only_the_affected_album(self):
+        file_ids = [f"photo-{index}" for index in range(12)]
+        bot = SimpleNamespace(send_media_group=AsyncMock(side_effect=[[], RetryAfter(4), []]))
+        references = [(file_id, "") for file_id in file_ids]
+        with (
+            patch("app.bot.photos._photo", new=AsyncMock(side_effect=file_ids)),
+            patch("app.bot.photos.asyncio.sleep", new=AsyncMock()) as sleep,
+        ):
+            self.assertTrue(await send_listing_photos(bot, 2, 42, references))
+
+        sleep.assert_awaited_once_with(5)
+        deliveries = [[photo.media for photo in request.args[1]] for request in bot.send_media_group.await_args_list]
+        self.assertEqual(deliveries, [file_ids[:10], file_ids[10:], file_ids[10:]])

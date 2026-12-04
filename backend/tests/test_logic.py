@@ -102,6 +102,11 @@ class LogicTests(unittest.TestCase):
             ],
         )
 
+    def test_divar_parser_keeps_the_first_thirty_unique_photos(self):
+        urls = [f"https://s100.divarcdn.com/static/photo/{index}.jpg" for index in range(31)]
+        post = parse_divar_post({"gallery": [urls[0], *urls]})
+        self.assertEqual(post.image_urls, urls[:30])
+
     def test_divar_parser(self):
         post = parse_divar_post(SAMPLE)
         self.assertEqual(post.area, 120)
