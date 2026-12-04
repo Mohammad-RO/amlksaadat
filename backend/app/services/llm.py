@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import office_id
-from app.models import DescriptionTemplate
+from app.models import DescriptionTemplate, Office
 from app.schemas import DescriptionTemplateSettings, DescriptionTemplateUpdate
 from app.services.divar import DivarPost
 from app.utils import format_toman_range
@@ -310,9 +310,11 @@ def _strip_model_code(text: str) -> str:
     return "\n".join(kept).strip()
 
 
-def get_description_template(db: Session) -> DescriptionTemplateSettings:
+def get_description_template(db: Session, *, owner_id: int | None = None) -> DescriptionTemplateSettings:
+    if owner_id is None:
+        owner_id = office_id(db)
     row = db.execute(
-        select(DescriptionTemplate.llm_enabled, DescriptionTemplate.system_prompt).where(DescriptionTemplate.id == office_id(db))
+        select(DescriptionTemplate.llm_enabled, DescriptionTemplate.system_prompt).where(DescriptionTemplate.id == owner_id)
     ).one_or_none()
     if row is None:
         return DescriptionTemplateSettings(llm_enabled=True, system_prompt=SYSTEM_PROMPT.strip())
@@ -320,6 +322,13 @@ def get_description_template(db: Session) -> DescriptionTemplateSettings:
     if row.llm_enabled and not prompt.strip():
         prompt = SYSTEM_PROMPT.strip()
     return DescriptionTemplateSettings(llm_enabled=row.llm_enabled, system_prompt=prompt)
+
+
+def get_listing_description_template(db: Session, owner_id: int) -> DescriptionTemplateSettings:
+    enabled = db.scalar(select(Office.description_template_enabled).where(Office.id == owner_id))
+    if not enabled:
+        return DescriptionTemplateSettings(llm_enabled=False, system_prompt="")
+    return get_description_template(db, owner_id=owner_id)
 
 
 def save_description_template(

@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.bot.handlers import _send_details
 from app.database import Base, get_db
-from app.models import Agent, Office, OfficeAdminAccess
+from app.models import Agent, DescriptionTemplate, Office, OfficeAdminAccess
 from app.routers.admin import router
 from app.security import create_token
 from app.services.archive import telegram_text_chunks
@@ -135,6 +135,62 @@ class DescriptionTemplateTest(unittest.IsolatedAsyncioTestCase):
             complete.assert_called_once()
             self.assertFalse(listing.llm_used)
             self.assertIn(raw_description, archive_text.await_args.args[0])
+
+    async def test_office_permission_controls_registration_and_refresh(self):
+        post = DivarPost(
+            title="فروش آپارتمان",
+            description="نورگیر و آرام\n نزدیک مترو",
+            area=120,
+            price=400_000,
+            bedrooms=2,
+            building_year=1400,
+            image_urls=[],
+            specs=[],
+            category="residential",
+            deal_type="sell",
+        )
+        prompt = "توضیحات دفتر دوم را خلاصه کن."
+        agent = Agent(office_id=2, name="Second office agent", phone="09120000001")
+        self.db.add_all([
+            Office(id=2, name="Second office", description_template_enabled=False),
+            DescriptionTemplate(id=2, llm_enabled=True, system_prompt=prompt),
+            agent,
+        ])
+        self.db.commit()
+
+        with (
+            patch("app.services.listings.fetch_divar_post", new_callable=AsyncMock) as fetch,
+            patch("app.services.listings.archive_text", new_callable=AsyncMock) as archive_text,
+            patch("app.services.llm.settings.llm_api_key", "test-key"),
+            patch("app.services.llm.OpenAI") as openai,
+        ):
+            # The session is scoped to the enabled office; use the listing's actual office.
+            fetch.return_value = post
+            listing, warnings = await register_listing(self.db, agent, "https://divar.ir/v/abcd1234")
+            self.assertEqual(listing.office_id, 2)
+            self.assertEqual(warnings, [])
+            self.assertFalse(listing.llm_used)
+            self.assertIn(post.description, listing.structured_text)
+
+            fetch.return_value = replace(post, title="فروش واحد مسکونی")
+            self.assertTrue(await refresh_listing_content(self.db, listing))
+            openai.assert_not_called()
+            self.assertFalse(listing.llm_used)
+            self.assertIn(post.description, archive_text.await_args.args[0])
+
+            with self.session.begin() as db:
+                db.get(Office, 2).description_template_enabled = True
+
+            complete = openai.return_value.chat.completions.create
+            complete.return_value.choices[0].message.content = "نزدیک مترو"
+            fetch.return_value = replace(post, title="فروش آپارتمان نزدیک مترو")
+            self.assertTrue(await refresh_listing_content(self.db, listing))
+            complete.assert_called_once()
+            self.assertEqual(
+                complete.call_args.kwargs["messages"],
+                [{"role": "system", "content": prompt}, {"role": "user", "content": post.description}],
+            )
+            self.assertTrue(listing.llm_used)
 
     def test_long_telegram_text_preserves_all_chunks(self):
         text = "ویژگی‌های آگهی\n" * 800

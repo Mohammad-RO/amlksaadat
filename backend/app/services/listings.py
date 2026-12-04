@@ -8,7 +8,12 @@ from app.errors import AppError
 from app.models import Agent, Listing
 from app.services.archive import archive_configured, archive_images, archive_text
 from app.services.divar import DivarPost, fetch_divar_post
-from app.services.llm import compose_listing_text, get_description_template, images_belong_to_listing, rewrite_description
+from app.services.llm import (
+    compose_listing_text,
+    get_listing_description_template,
+    images_belong_to_listing,
+    rewrite_description,
+)
 from app.utils import duplicate_message, extract_divar_token, format_price, format_toman, format_toman_range
 
 
@@ -212,7 +217,7 @@ async def refresh_listing_content(db: Session, listing: Listing) -> list[dict]:
     changes = describe_listing_changes(listing, post)
     if not changes:
         return []
-    template = get_description_template(db)
+    template = get_listing_description_template(db, listing.office_id)
     rewritten, llm_used = await rewrite_description(post.description, template)
     structured = compose_listing_text(post, rewritten)
     structured = f"{structured}\n\nکد: {listing.unique_code}" if structured else f"کد: {listing.unique_code}"
@@ -278,7 +283,7 @@ async def register_listing(
     post = await fetch_divar_post(token)
     if post.category not in {"residential", "commercial"} or post.deal_type not in {"sell", "rent"}:
         raise AppError("دسته این آگهی در دیوار جزو فروش یا اجارهٔ مسکونی و اداری نیست.", 400)
-    template = get_description_template(db)
+    template = get_listing_description_template(db, agent.office_id)
     rewritten, llm_used = await rewrite_description(post.description, template)
     code = _unique_code(db)
     structured = compose_listing_text(post, rewritten)
