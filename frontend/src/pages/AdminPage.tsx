@@ -9,7 +9,7 @@ import { DivarColleaguesSection } from "./DivarColleaguesSection";
 
 const emptyEdit = { id: 0, name: "", phone: "" };
 
-export function AdminPage({ officeName }: { officeName: string }) {
+export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeName: string; descriptionTemplateEnabled: boolean }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<"agents" | "divar" | "description">("divar");
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -19,6 +19,7 @@ export function AdminPage({ officeName }: { officeName: string }) {
   const [archiveReady, setArchiveReady] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const selectedTab = tab === "description" && !descriptionTemplateEnabled ? "divar" : tab;
 
   async function refresh() {
     setAgents(await listAgents());
@@ -124,25 +125,27 @@ export function AdminPage({ officeName }: { officeName: string }) {
 
       <nav aria-label="بخش‌های مدیریت دفتر" className="mt-6 grid gap-2 sm:flex sm:flex-wrap">
         <button
-          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "divar" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "divar" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("divar")}
-          aria-current={tab === "divar" ? "page" : undefined}
+          aria-current={selectedTab === "divar" ? "page" : undefined}
         >
           <HouseIcon className="h-4 w-4" />
           همکاران پنل دیوار
         </button>
+        {descriptionTemplateEnabled && (
+          <button
+            className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "description" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+            onClick={() => setTab("description")}
+            aria-current={selectedTab === "description" ? "page" : undefined}
+          >
+            <PencilIcon className="h-4 w-4" />
+            تنظیم قالب توضیحات
+          </button>
+        )}
         <button
-          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "description" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
-          onClick={() => setTab("description")}
-          aria-current={tab === "description" ? "page" : undefined}
-        >
-          <PencilIcon className="h-4 w-4" />
-          تنظیم قالب توضیحات
-        </button>
-        <button
-          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${tab === "agents" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "agents" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
           onClick={() => setTab("agents")}
-          aria-current={tab === "agents" ? "page" : undefined}
+          aria-current={selectedTab === "agents" ? "page" : undefined}
         >
           <UserIcon className="h-4 w-4" />
           مشاوران خارج از پنل دیوار
@@ -150,9 +153,9 @@ export function AdminPage({ officeName }: { officeName: string }) {
       </nav>
       {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
 
-      {tab === "divar" ? (
+      {selectedTab === "divar" ? (
         <DivarColleaguesSection />
-      ) : tab === "description" ? (
+      ) : selectedTab === "description" ? (
         <DescriptionTemplateSection />
       ) : (
         <>

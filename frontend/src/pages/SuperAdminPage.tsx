@@ -111,9 +111,11 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newPhones, setNewPhones] = useState<string[]>([]);
+  const [newDescriptionTemplateEnabled, setNewDescriptionTemplateEnabled] = useState(false);
   const [editingOfficeId, setEditingOfficeId] = useState<number | null>(null);
   const [editedName, setEditedName] = useState("");
   const [editedPhones, setEditedPhones] = useState<string[]>([]);
+  const [editedDescriptionTemplateEnabled, setEditedDescriptionTemplateEnabled] = useState(false);
   const [editError, setEditError] = useState("");
   const [editNotice, setEditNotice] = useState("");
   useEffect(() => {
@@ -153,10 +155,11 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
     setError("");
     setSaving(true);
     try {
-      const office = await createOffice(String(data.get("name")), newPhones);
+      const office = await createOffice(String(data.get("name")), newPhones, newDescriptionTemplateEnabled);
       setOffices((previous) => [...previous, office]);
       setNotice(`دفتر «${office.name}» و شماره‌های مدیران آن ثبت شد.`);
       setNewPhones([]);
+      setNewDescriptionTemplateEnabled(false);
       form.reset();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSignedOut();
@@ -183,7 +186,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
     setEditNotice("");
     setSaving(true);
     try {
-      const updated = await updateOffice(office.id, name, editedPhones);
+      const updated = await updateOffice(office.id, name, editedPhones, editedDescriptionTemplateEnabled);
       setOffices((previous) => previous.map((entry) => entry.id === office.id ? updated : entry));
       setEditingOfficeId(null);
       setEditNotice(`اطلاعات دفتر «${updated.name}» به‌روز شد.`);
@@ -214,6 +217,16 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                 setError("");
               }}
             />
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0 accent-pine"
+                checked={newDescriptionTemplateEnabled}
+                disabled={saving}
+                onChange={(event) => setNewDescriptionTemplateEnabled(event.target.checked)}
+              />
+              تنظیم قالب توضیحات
+            </label>
             <button disabled={saving || loading} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50 sm:justify-self-start">ایجاد دفتر</button>
           </form>
           {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
@@ -245,6 +258,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                           setEditNotice("");
                           setEditedName(office.name);
                           setEditedPhones(office.admin_phones);
+                          setEditedDescriptionTemplateEnabled(office.description_template_enabled);
                           setEditingOfficeId(office.id);
                         }}
                       >
@@ -276,6 +290,19 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                             setEditError("");
                           }}
                         />
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                          <input
+                            type="checkbox"
+                            className="h-5 w-5 shrink-0 accent-pine"
+                            checked={editedDescriptionTemplateEnabled}
+                            disabled={saving}
+                            onChange={(event) => {
+                              setEditedDescriptionTemplateEnabled(event.target.checked);
+                              setEditError("");
+                            }}
+                          />
+                          تنظیم قالب توضیحات
+                        </label>
                         <div className="flex flex-wrap gap-2">
                           <button disabled={saving} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50">ذخیره تغییرات</button>
                           <button type="button" disabled={saving} className="rounded-full border border-line px-5 py-2" onClick={() => setEditingOfficeId(null)}>انصراف</button>

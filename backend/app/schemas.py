@@ -14,10 +14,12 @@ class OfficeAdminPhones(BaseModel):
 class OfficeCreate(OfficeAdminPhones):
     name: str = Field(min_length=1, max_length=120)
     admin_phones: list[PhoneInput] = Field(min_length=1, max_length=50)
+    description_template_enabled: bool = False
 
 
 class OfficeUpdate(OfficeAdminPhones):
     name: str = Field(min_length=1, max_length=120)
+    description_template_enabled: bool | None = None
 
 
 class OfficeChoice(BaseModel):
@@ -29,6 +31,7 @@ class OfficeChoice(BaseModel):
 
 class OfficeOut(OfficeChoice):
     admin_phones: list[str]
+    description_template_enabled: bool
 
 
 class SuperAdminLogin(BaseModel):
@@ -62,6 +65,7 @@ class TokenOut(BaseModel):
 
 class SessionOut(TokenOut):
     office_name: str | None
+    description_template_enabled: bool = False
 
 
 class OfficeSelection(BaseModel):

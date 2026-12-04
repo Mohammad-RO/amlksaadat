@@ -61,6 +61,7 @@ def init_db() -> None:
         if engine.dialect.name == "sqlite":
             connection.exec_driver_sql("BEGIN IMMEDIATE")
         Base.metadata.create_all(bind=connection)
+        _migrate_office_features(connection)
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
@@ -108,6 +109,14 @@ def init_db() -> None:
         _initialize_offices(connection)
     _migrate_agent_memberships(engine)
     _backfill_building_years()
+
+
+def _migrate_office_features(connection) -> None:
+    columns = {column["name"] for column in inspect(connection).get_columns("offices")}
+    if "description_template_enabled" not in columns:
+        connection.exec_driver_sql("ALTER TABLE offices ADD COLUMN description_template_enabled BOOLEAN NOT NULL DEFAULT FALSE")
+        # Offices created before this permission already had access to the settings.
+        connection.exec_driver_sql("UPDATE offices SET description_template_enabled = TRUE")
 
 
 def _replace_sqlite_table(connection, table, expressions=None) -> None:

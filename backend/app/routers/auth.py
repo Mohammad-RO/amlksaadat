@@ -159,7 +159,10 @@ def me(payload: dict = Depends(get_current_payload), db: Session = Depends(get_d
     role = payload.get("role")
     if role == "admin":
         office = require_admin(payload, db)
-        return SessionOut(token="", role="admin", name=office.name, office_name=office.name)
+        return SessionOut(
+            token="", role="admin", name=office.name, office_name=office.name,
+            description_template_enabled=office.description_template_enabled,
+        )
     agent = require_agent(payload, db)
     office = db.get(Office, agent.office_id)
     return SessionOut(token="", role="agent", name=agent.name, office_name=office.name if office else None)

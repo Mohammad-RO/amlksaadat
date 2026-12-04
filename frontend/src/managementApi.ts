@@ -26,16 +26,16 @@ export function listOffices() {
   return request<Office[]>("/offices");
 }
 
-export function createOffice(name: string, adminPhones: string[]) {
+export function createOffice(name: string, adminPhones: string[], descriptionTemplateEnabled: boolean) {
   return request<Office>("/offices", {
     method: "POST",
-    body: JSON.stringify({ name, admin_phones: adminPhones }),
+    body: JSON.stringify({ name, admin_phones: adminPhones, description_template_enabled: descriptionTemplateEnabled }),
   });
 }
 
-export function updateOffice(officeId: number, name: string, adminPhones: string[]) {
+export function updateOffice(officeId: number, name: string, adminPhones: string[], descriptionTemplateEnabled: boolean) {
   return request<Office>(`/offices/${officeId}`, {
     method: "PUT",
-    body: JSON.stringify({ name, admin_phones: adminPhones }),
+    body: JSON.stringify({ name, admin_phones: adminPhones, description_template_enabled: descriptionTemplateEnabled }),
   });
 }

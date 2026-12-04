@@ -21,7 +21,7 @@ export function App() {
           path="/admin"
           element={
             <RequireRole role="admin">
-              {(session) => <AdminPage officeName={session.name} />}
+              {(session) => <AdminPage officeName={session.name} descriptionTemplateEnabled={session.description_template_enabled} />}
             </RequireRole>
           }
         />

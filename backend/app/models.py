@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -17,6 +17,7 @@ class Office(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description_template_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     # Existing databases require these two columns. They are unused by authentication.
     _legacy_username: Mapped[str] = mapped_column("username", String(120), unique=True, default=lambda: uuid4().hex)
     _legacy_password_hash: Mapped[str] = mapped_column("password_hash", Text, default="")

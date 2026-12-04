@@ -28,7 +28,7 @@ class DescriptionTemplateTest(unittest.IsolatedAsyncioTestCase):
         self.session = sessionmaker(bind=engine)
         self.db = self.session(info={"office_id": 1})
         self.addCleanup(self.db.close)
-        self.db.add(Office(id=1, name="Test", admin_access=[
+        self.db.add(Office(id=1, name="Test", description_template_enabled=True, admin_access=[
             OfficeAdminAccess(id="test-admin-access", phone="09120000004"),
         ]))
         self.db.commit()

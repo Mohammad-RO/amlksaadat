@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, office_id
 from app.deps import require_admin
-from app.models import Agent, AgentLoginChallenge, DivarColleague, DivarConnection, Listing
+from app.models import Agent, AgentLoginChallenge, DivarColleague, DivarConnection, Listing, Office
 from app.schemas import (
     AgentCreate,
     AgentOut,
@@ -41,12 +41,23 @@ router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(requir
 logger = logging.getLogger(__name__)
 
 
-@router.get("/description-template", response_model=DescriptionTemplateSettings)
+def _require_description_template_access(office: Office = Depends(require_admin)) -> None:
+    if not office.description_template_enabled:
+        raise HTTPException(403, "دسترسی به تنظیم قالب توضیحات برای این دفتر فعال نیست.")
+
+
+@router.get(
+    "/description-template", response_model=DescriptionTemplateSettings,
+    dependencies=[Depends(_require_description_template_access)],
+)
 def read_description_template(db: Session = Depends(get_db)) -> DescriptionTemplateSettings:
     return get_description_template(db)
 
 
-@router.put("/description-template", response_model=DescriptionTemplateSettings)
+@router.put(
+    "/description-template", response_model=DescriptionTemplateSettings,
+    dependencies=[Depends(_require_description_template_access)],
+)
 def update_description_template(
     body: DescriptionTemplateSettings, db: Session = Depends(get_db)
 ) -> DescriptionTemplateSettings:
@@ -55,7 +66,10 @@ def update_description_template(
     return save_description_template(db, body)
 
 
-@router.patch("/description-template", response_model=DescriptionTemplateSettings)
+@router.patch(
+    "/description-template", response_model=DescriptionTemplateSettings,
+    dependencies=[Depends(_require_description_template_access)],
+)
 def patch_description_template(
     body: DescriptionTemplateUpdate, db: Session = Depends(get_db)
 ) -> DescriptionTemplateSettings:

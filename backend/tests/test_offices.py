@@ -35,6 +35,7 @@ class OfficesTest(unittest.TestCase):
         Base.metadata.create_all(engine)
         with engine.begin() as conn:
             _initialize_offices(conn)
+            conn.exec_driver_sql("UPDATE offices SET description_template_enabled=TRUE WHERE id=1")
 
         def session():
             with self.sessions() as db:
@@ -161,7 +162,7 @@ class OfficesTest(unittest.TestCase):
 
     def test_two_offices_and_shared_bot(self):
         path = self.offices_url
-        data = {"name": "Second office", "admin_phones": [self.second_phone]}
+        data = {"name": "Second office", "admin_phones": [self.second_phone], "description_template_enabled": True}
         self.superadmin()
         self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)
         first = self.headers(self.verify_admin(self.first_phone)["token"])
@@ -243,7 +244,9 @@ class OfficesTest(unittest.TestCase):
             "name": "  املاک نام جدید  ", "admin_phones": [self.first_phone],
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"id": 1, "name": "املاک نام جدید", "admin_phones": [self.first_phone]})
+        self.assertEqual(response.json(), {
+            "id": 1, "name": "املاک نام جدید", "admin_phones": [self.first_phone], "description_template_enabled": True,
+        })
         self.assertEqual(self.management.get(self.offices_url).json()[0]["name"], "املاک نام جدید")
         self.assertEqual(self.client.get("/api/auth/me", headers=admin_headers).json()["name"], "املاک نام جدید")
         self.assertEqual(self.client.get("/api/auth/me", headers=agent_headers).json()["office_name"], "املاک نام جدید")
@@ -279,7 +282,7 @@ class OfficesTest(unittest.TestCase):
                 self.assertEqual(self.management.get(self.offices_url).json()[0], existing)
         response = self.management.put(path, json=body)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"id": 1, **body})
+        self.assertEqual(response.json(), {"id": 1, **body, "description_template_enabled": True})
         self.assertEqual(self.client.get("/api/auth/me", headers=admin_headers).status_code, 401)
         self.assertEqual(self.verify_admin(self.second_phone)["name"], "Updated")
 
@@ -314,6 +317,70 @@ class OfficesTest(unittest.TestCase):
         self.assertEqual([office["admin_phones"] for office in offices_list], [[self.first_phone]])
         agents_list = self.client.get(agents_url, headers=admin_headers).json()
         self.assertEqual([agent["phone"] for agent in agents_list], [self.second_phone])
+
+    def test_description_template_permission_is_scoped_to_office_and_rechecked_for_existing_sessions(self):
+        self.superadmin()
+        disabled = self.management.post(self.offices_url, json={
+            "name": "Disabled", "admin_phones": [self.first_phone],
+        }).json()
+        enabled = self.management.post(self.offices_url, json={
+            "name": "Enabled", "admin_phones": [self.second_phone], "description_template_enabled": True,
+        }).json()
+        self.assertFalse(disabled["description_template_enabled"])
+        self.assertTrue(enabled["description_template_enabled"])
+        disabled_headers = self.headers(self.verify_admin(self.first_phone)["token"])
+        enabled_headers = self.headers(self.verify_admin(self.second_phone)["token"])
+        path = "/api/admin/description-template"
+        saved = {"llm_enabled": False, "system_prompt": "Keep the saved prompt"}
+
+        def assert_denied():
+            self.assertFalse(self.client.get("/api/auth/me", headers=disabled_headers).json()["description_template_enabled"])
+            self.assertEqual(self.client.get(path, headers=disabled_headers).status_code, 403)
+            self.assertEqual(self.client.put(path, headers=disabled_headers, json=saved).status_code, 403)
+            self.assertEqual(self.client.patch(path, headers=disabled_headers, json={"llm_enabled": True}).status_code, 403)
+            self.assertEqual(self.client.get(path, headers=enabled_headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/admin/agents", headers=disabled_headers).status_code, 200)
+
+        assert_denied()
+        update_path = f"{self.offices_url}/{disabled['id']}"
+        body = {"name": disabled["name"], "admin_phones": disabled["admin_phones"], "description_template_enabled": True}
+        self.assertEqual(self.client.put(update_path, headers=disabled_headers, json=body).status_code, 404)
+        self.assertEqual(self.management.put(update_path, json=body).status_code, 200)
+        self.assertTrue(self.client.get("/api/auth/me", headers=disabled_headers).json()["description_template_enabled"])
+        self.assertEqual(self.client.put(path, headers=disabled_headers, json=saved).status_code, 200)
+        # Older office/name and phone-only clients preserve this permission.
+        self.assertTrue(self.management.put(update_path, json={
+            "name": "Renamed", "admin_phones": disabled["admin_phones"],
+        }).json()["description_template_enabled"])
+        self.assertTrue(self.update_phones(disabled["id"], disabled["admin_phones"]).json()["description_template_enabled"])
+        body.update(name="Renamed", description_template_enabled=False)
+        self.assertEqual(self.management.put(update_path, json={**body, "admin_phones": ["123"]}).status_code, 400)
+        self.assertEqual(self.client.get(path, headers=disabled_headers).json(), saved)
+        self.assertEqual(self.management.put(update_path, json=body).status_code, 200)
+        assert_denied()
+        body["description_template_enabled"] = True
+        self.assertEqual(self.management.put(update_path, json=body).status_code, 200)
+        self.assertEqual(self.client.get(path, headers=disabled_headers).json(), saved)
+        self.management.put(update_path, json=body)
+        with self.sessions() as db:
+            audit = db.scalars(select(SuperadminAuditEvent).filter_by(
+                office_id=disabled["id"], action="office_template_access_updated",
+            )).all()
+            self.assertEqual(len(audit), 3)
+
+    def test_shared_admin_phone_receives_permission_for_the_selected_office(self):
+        self.superadmin()
+        self.update_phones(1, [self.first_phone])
+        second = self.management.post(self.offices_url, json={
+            "name": "Second", "admin_phones": [self.first_phone],
+        }).json()
+        choice = self.verify_admin(self.first_phone)
+        first_headers = self.headers(self.choose_office(choice, 1).json()["token"])
+        second_headers = self.headers(self.choose_office(choice, second["id"]).json()["token"])
+        self.assertTrue(self.client.get("/api/auth/me", headers=first_headers).json()["description_template_enabled"])
+        self.assertFalse(self.client.get("/api/auth/me", headers=second_headers).json()["description_template_enabled"])
+        self.assertEqual(self.client.get("/api/admin/description-template", headers=first_headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/description-template", headers=second_headers).status_code, 403)
 
     def test_shared_phone_selects_only_allowed_office_after_one_code(self):
         self.superadmin()
