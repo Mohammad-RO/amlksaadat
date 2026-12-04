@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db, write_transaction
 from app.models import Office, OfficeAdminAccess, SuperadminAuditEvent
-from app.schemas import OfficeAdminPhones, OfficeCreate, OfficeOut
+from app.schemas import OfficeAdminPhones, OfficeCreate, OfficeOut, OfficeUpdate
 from app.services.superadmin import require_superadmin
 from app.utils import normalize_registered_mobile
 
@@ -37,11 +37,7 @@ def create_office(body: OfficeCreate, actor: str = Depends(require_superadmin), 
     return office
 
 
-@router.put("/{office_id}/admin-phones", response_model=OfficeOut)
-def update_office_admin_phones(
-    office_id: int, body: OfficeAdminPhones, actor: str = Depends(require_superadmin), db: Session = Depends(get_db),
-):
-    phones = _normalize_admin_phones(body.admin_phones)
+def _update_office(office_id: int, phones: set[str], actor: str, db: Session, *, name: str | None = None):
     with write_transaction(db):
         office = db.scalar(
             select(Office)
@@ -51,8 +47,28 @@ def update_office_admin_phones(
         )
         if office is None:
             raise HTTPException(404, "دفتر پیدا نشد.")
+        if name is not None and office.name != name:
+            office.name = name
+            db.add(SuperadminAuditEvent(actor=actor, action="office_renamed", office_id=office.id))
         existing = {access.phone: access for access in office.admin_access}
         if phones != existing.keys():
             office.admin_access = [existing.get(phone) or OfficeAdminAccess(phone=phone) for phone in sorted(phones)]
             db.add(SuperadminAuditEvent(actor=actor, action="office_admin_phones_updated", office_id=office.id))
     return office
+
+
+@router.put("/{office_id}", response_model=OfficeOut)
+def update_office(
+    office_id: int, body: OfficeUpdate, actor: str = Depends(require_superadmin), db: Session = Depends(get_db),
+):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "نام دفتر را وارد کنید.")
+    return _update_office(office_id, _normalize_admin_phones(body.admin_phones), actor, db, name=name)
+
+
+@router.put("/{office_id}/admin-phones", response_model=OfficeOut)
+def update_office_admin_phones(
+    office_id: int, body: OfficeAdminPhones, actor: str = Depends(require_superadmin), db: Session = Depends(get_db),
+):
+    return _update_office(office_id, _normalize_admin_phones(body.admin_phones), actor, db)

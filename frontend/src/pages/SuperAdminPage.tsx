@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "../http";
 import { ChevronIcon } from "../icons";
-import { createOffice, listOffices, logoutSuperadmin, updateOfficeAdminPhones } from "../managementApi";
+import { createOffice, listOffices, logoutSuperadmin, updateOffice } from "../managementApi";
 import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import type { Office } from "../types";
 
@@ -112,6 +112,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
   const [notice, setNotice] = useState("");
   const [newPhones, setNewPhones] = useState<string[]>([]);
   const [editingOfficeId, setEditingOfficeId] = useState<number | null>(null);
+  const [editedName, setEditedName] = useState("");
   const [editedPhones, setEditedPhones] = useState<string[]>([]);
   const [editError, setEditError] = useState("");
   const [editNotice, setEditNotice] = useState("");
@@ -165,8 +166,14 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }
 
-  async function savePhones(event: FormEvent<HTMLFormElement>, office: Office) {
+  async function saveOffice(event: FormEvent<HTMLFormElement>, office: Office) {
     event.preventDefault();
+    if (saving) return;
+    const name = editedName.trim();
+    if (!name) {
+      setEditError("نام دفتر را وارد کنید.");
+      return;
+    }
     const data = new FormData(event.currentTarget);
     if (String(data.get("pending_phone") ?? "").trim()) {
       setEditError(unaddedPhoneError);
@@ -176,13 +183,13 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
     setEditNotice("");
     setSaving(true);
     try {
-      const updated = await updateOfficeAdminPhones(office.id, editedPhones);
+      const updated = await updateOffice(office.id, name, editedPhones);
       setOffices((previous) => previous.map((entry) => entry.id === office.id ? updated : entry));
       setEditingOfficeId(null);
-      setEditNotice(`شماره‌های مدیران دفتر «${office.name}» به‌روز شد.`);
+      setEditNotice(`اطلاعات دفتر «${updated.name}» به‌روز شد.`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSignedOut();
-      else setEditError(err instanceof ApiError ? err.message : "ذخیرهٔ شماره‌های مدیران انجام نشد.");
+      else setEditError(err instanceof ApiError ? err.message : "ذخیرهٔ اطلاعات دفتر انجام نشد.");
     } finally {
       setSaving(false);
     }
@@ -236,15 +243,31 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                         onClick={() => {
                           setEditError("");
                           setEditNotice("");
+                          setEditedName(office.name);
                           setEditedPhones(office.admin_phones);
                           setEditingOfficeId(office.id);
                         }}
                       >
-                        ویرایش شماره‌ها
+                        ویرایش دفتر
                       </button>
                     </div>
                     {editingOfficeId === office.id && (
-                      <form className="mt-4 space-y-3" onSubmit={(event) => savePhones(event, office)}>
+                      <form aria-label={`ویرایش دفتر ${office.name}`} className="mt-4 space-y-3" onSubmit={(event) => saveOffice(event, office)}>
+                        <label className="block">
+                          نام دفتر
+                          <input
+                            name="name"
+                            className={`mt-2 ${inputStyle}`}
+                            maxLength={120}
+                            value={editedName}
+                            readOnly={saving}
+                            required
+                            onChange={(event) => {
+                              setEditedName(event.target.value);
+                              setEditError("");
+                            }}
+                          />
+                        </label>
                         <OfficePhoneField
                           phones={editedPhones}
                           disabled={saving}
@@ -254,7 +277,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                           }}
                         />
                         <div className="flex flex-wrap gap-2">
-                          <button disabled={saving} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50">ذخیره شماره‌ها</button>
+                          <button disabled={saving} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50">ذخیره تغییرات</button>
                           <button type="button" disabled={saving} className="rounded-full border border-line px-5 py-2" onClick={() => setEditingOfficeId(null)}>انصراف</button>
                         </div>
                         {editError && <p role="alert" className="text-danger">{editError}</p>}

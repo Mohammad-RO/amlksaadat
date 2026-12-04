@@ -16,6 +16,10 @@ class OfficeCreate(OfficeAdminPhones):
     admin_phones: list[PhoneInput] = Field(min_length=1, max_length=50)
 
 
+class OfficeUpdate(OfficeAdminPhones):
+    name: str = Field(min_length=1, max_length=120)
+
+
 class OfficeChoice(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -227,6 +227,62 @@ class OfficesTest(unittest.TestCase):
         for phone in office["admin_phones"]:
             self.assertEqual(self.verify_admin(phone)["name"], "Shared office")
 
+    def test_rename_office_preserves_existing_access_and_updates_session_names(self):
+        self.superadmin()
+        self.update_phones(1, [self.first_phone])
+        admin_headers = self.headers(self.verify_admin(self.first_phone)["token"])
+        agent = self.client.post("/api/admin/agents", headers=admin_headers, json={
+            "name": "Agent", "phone": self.second_phone,
+        }).json()
+        login = self.client.post("/api/auth/agent", json=self.login_proof(self.second_phone, role="agent"))
+        agent_headers = self.headers(login.json()["token"])
+        with self.sessions.begin() as db:
+            db.add(Listing(office_id=1, agent_id=agent["id"], divar_token="old-post", divar_url="test",
+                           unique_code="12345678", title="Existing listing"))
+        response = self.management.put(f"{self.offices_url}/1", json={
+            "name": "  املاک نام جدید  ", "admin_phones": [self.first_phone],
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"id": 1, "name": "املاک نام جدید", "admin_phones": [self.first_phone]})
+        self.assertEqual(self.management.get(self.offices_url).json()[0]["name"], "املاک نام جدید")
+        self.assertEqual(self.client.get("/api/auth/me", headers=admin_headers).json()["name"], "املاک نام جدید")
+        self.assertEqual(self.client.get("/api/auth/me", headers=agent_headers).json()["office_name"], "املاک نام جدید")
+        self.assertEqual([row["id"] for row in self.client.get("/api/admin/agents", headers=admin_headers).json()], [agent["id"]])
+        self.assertEqual(self.client.get("/api/listings", headers=agent_headers).json()[0]["title"], "Existing listing")
+        self.assertEqual(self.update_phones(1, [self.first_phone]).json()["name"], "املاک نام جدید")
+        self.management.put(f"{self.offices_url}/1", json={"name": "املاک نام جدید", "admin_phones": [self.first_phone]})
+        with self.sessions() as db:
+            renamed = db.scalars(select(SuperadminAuditEvent).filter_by(action="office_renamed")).all()
+            self.assertEqual([(event.actor, event.office_id) for event in renamed], [(settings.superadmin_username, 1)])
+
+    def test_office_name_and_phone_update_is_atomic_validated_and_protected(self):
+        path = f"{self.offices_url}/1"
+        body = {"name": "Updated", "admin_phones": [self.second_phone]}
+        self.assertEqual(self.management.put(path, json=body).status_code, 401)
+        self.superadmin()
+        self.update_phones(1, [self.first_phone])
+        existing = self.management.get(self.offices_url).json()[0]
+        admin_headers = self.headers(self.verify_admin(self.first_phone)["token"])
+        self.assertEqual(self.client.put(path, json=body, headers=admin_headers).status_code, 404)
+        self.assertEqual(self.management.put(path, json=body, headers={"Origin": "https://app.example.test"}).status_code, 403)
+        self.assertEqual(self.management.put(f"{self.offices_url}/9999", json=body).status_code, 404)
+        for invalid, status in [
+            ({"name": "   ", "admin_phones": [self.second_phone]}, 400),
+            ({"name": "", "admin_phones": [self.second_phone]}, 422),
+            ({"name": "x" * 121, "admin_phones": []}, 422),
+            ({"name": None, "admin_phones": []}, 422),
+            ({"name": "Updated", "admin_phones": ["123"]}, 400),
+            ({"name": "Updated"}, 422),
+        ]:
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.management.put(path, json=invalid).status_code, status)
+                self.assertEqual(self.management.get(self.offices_url).json()[0], existing)
+        response = self.management.put(path, json=body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"id": 1, **body})
+        self.assertEqual(self.client.get("/api/auth/me", headers=admin_headers).status_code, 401)
+        self.assertEqual(self.verify_admin(self.second_phone)["name"], "Updated")
+
     def test_phone_format_is_validated_when_creating_and_editing_offices_and_agents(self):
         self.superadmin()
         self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)

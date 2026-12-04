@@ -33,9 +33,9 @@ export function createOffice(name: string, adminPhones: string[]) {
   });
 }
 
-export function updateOfficeAdminPhones(officeId: number, adminPhones: string[]) {
-  return request<Office>(`/offices/${officeId}/admin-phones`, {
+export function updateOffice(officeId: number, name: string, adminPhones: string[]) {
+  return request<Office>(`/offices/${officeId}`, {
     method: "PUT",
-    body: JSON.stringify({ admin_phones: adminPhones }),
+    body: JSON.stringify({ name, admin_phones: adminPhones }),
   });
 }
