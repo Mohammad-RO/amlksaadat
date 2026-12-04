@@ -2,18 +2,23 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.bot.runner import run_bot
+from app.bot.runner import configure_telegram_logging, run_bot
 from app.config import settings
-from app.database import init_db
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_db, init_db
 from app.errors import AppError
+from app.models import OfficeTelegramBot
 from app.routers import admin, auth, listings
 from app.schemas import HealthOut
 from fastapi.responses import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+configure_telegram_logging()
 logger = logging.getLogger(__name__)
 
 
@@ -22,13 +27,14 @@ async def lifespan(app: FastAPI):
     init_db()
     stop_event = asyncio.Event()
     bot_task = asyncio.create_task(run_bot(stop_event))
-    yield
-    stop_event.set()
     try:
-        await asyncio.wait_for(bot_task, timeout=12)
-    except asyncio.TimeoutError:
-        bot_task.cancel()
-        logger.warning("telegram bot did not stop in time")
+        yield
+    finally:
+        stop_event.set()
+        try:
+            await asyncio.wait_for(bot_task, timeout=30)
+        except asyncio.TimeoutError:
+            logger.warning("telegram bots did not stop in time")
 
 
 app = FastAPI(title="املاک سعادت‌آباد", lifespan=lifespan)
@@ -47,10 +53,10 @@ async def handle_app_error(_, exc: AppError) -> JSONResponse:
 
 
 @app.get("/api/health", response_model=HealthOut)
-def health() -> HealthOut:
+def health(db: Session = Depends(get_db)) -> HealthOut:
     return HealthOut(
         ok=True,
-        bot_configured=bool(settings.telegram_bot_token.strip()),
+        bot_configured=db.scalar(select(OfficeTelegramBot.office_id).filter_by(enabled=True).limit(1)) is not None,
         archive_configured=bool(settings.telegram_archive_chat_id.strip()),
     )
 

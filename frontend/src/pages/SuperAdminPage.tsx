@@ -4,6 +4,7 @@ import { ChevronIcon } from "../icons";
 import { createOffice, listOffices, logoutSuperadmin, updateOffice } from "../managementApi";
 import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import type { Office } from "../types";
+import { OfficeTelegramSettings } from "./OfficeTelegramSettings";
 
 const inputStyle = "block w-full rounded-2xl border border-line px-4 py-3 focus:border-pine";
 const unaddedPhoneError = "برای ثبت شماره‌ای که نوشته‌اید، اول «اضافه کردن» را بزنید.";
@@ -141,6 +142,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     setNotice("");
@@ -152,12 +154,17 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
       setError("دست‌کم یک شماره موبایل مدیر وارد کنید.");
       return;
     }
+    const telegramBotToken = String(data.get("telegram_bot_token") ?? "").trim();
+    if (!telegramBotToken) {
+      setError("توکن ربات تلگرام را وارد کنید.");
+      return;
+    }
     setError("");
     setSaving(true);
     try {
-      const office = await createOffice(String(data.get("name")), newPhones, newDescriptionTemplateEnabled);
+      const office = await createOffice(String(data.get("name")), newPhones, newDescriptionTemplateEnabled, telegramBotToken);
       setOffices((previous) => [...previous, office]);
-      setNotice(`دفتر «${office.name}» و شماره‌های مدیران آن ثبت شد.`);
+      setNotice(`دفتر «${office.name}» و ربات تلگرام آن ثبت شدند.`);
       setNewPhones([]);
       setNewDescriptionTemplateEnabled(false);
       form.reset();
@@ -226,6 +233,19 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                 onChange={(event) => setNewDescriptionTemplateEnabled(event.target.checked)}
               />
               تنظیم قالب توضیحات
+            </label>
+            <label className="block">
+              توکن ربات تلگرام
+              <input
+                name="telegram_bot_token"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                maxLength={160}
+                readOnly={saving}
+                required
+                className={`mt-2 ${inputStyle}`}
+              />
             </label>
             <button disabled={saving || loading} className="rounded-full bg-pine px-5 py-2 text-white disabled:opacity-50 sm:justify-self-start">ایجاد دفتر</button>
           </form>
@@ -310,6 +330,7 @@ export function SuperAdminPage({ onSignedOut }: { onSignedOut: () => void }) {
                         {editError && <p role="alert" className="text-danger">{editError}</p>}
                       </form>
                     )}
+                    <OfficeTelegramSettings officeId={office.id} onSignedOut={onSignedOut} />
                   </li>
                 ))}
               </ul>

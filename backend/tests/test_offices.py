@@ -1,6 +1,7 @@
 import unittest
 from contextlib import ExitStack
-from unittest.mock import patch
+from itertools import count
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -27,6 +28,7 @@ class OfficesTest(unittest.TestCase):
     management_origin = "https://superadmin.example.test"
 
     def setUp(self):
+        self.bot_ids = count(100_000_000)
         resources = ExitStack()
         self.addCleanup(resources.close)
         engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -70,6 +72,13 @@ class OfficesTest(unittest.TestCase):
 
     def headers(self, token):
         return {"Authorization": f"Bearer {token}"}
+
+    def post_office(self, body):
+        bot_id = next(self.bot_ids)
+        name = f"Office{bot_id}Bot"
+        token = f"{bot_id}:test-token-for-office-creation"
+        with patch("app.services.telegram_bots.identify_bot", new=AsyncMock(return_value=(bot_id, name, name))):
+            return self.management.post(self.offices_url, json={**body, "telegram_bot_token": token})
 
     def update_phones(self, office_id, phones):
         return self.management.put(f"{self.offices_url}/{office_id}/admin-phones", json={
@@ -167,7 +176,7 @@ class OfficesTest(unittest.TestCase):
         self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)
         first = self.headers(self.verify_admin(self.first_phone)["token"])
         self.assertEqual(self.client.post(path, json=data, headers=first).status_code, 404)
-        self.assertEqual(self.management.post(path, json=data).status_code, 201)
+        self.assertEqual(self.post_office(data).status_code, 201)
         self.assertEqual(len(self.management.get(path).json()), 2)
         second = self.headers(self.verify_admin(self.second_phone)["token"])
         self.assertEqual(self.client.get("/api/auth/me", headers=second).json()["name"], data["name"])
@@ -207,15 +216,16 @@ class OfficesTest(unittest.TestCase):
                 [
                     (settings.superadmin_username, "office_admin_phones_updated", 1),
                     (settings.superadmin_username, "office_created", 2),
+                    (settings.superadmin_username, "office_telegram_updated", 2),
                 ],
             )
             self.assertTrue(all(event.created_at for event in audit))
 
     def test_create_office_with_multiple_admin_phones(self):
         self.superadmin()
-        response = self.management.post(self.offices_url, json={"name": "Missing", "admin_phones": []})
+        response = self.post_office({"name": "Missing", "admin_phones": []})
         self.assertEqual(response.status_code, 422)
-        response = self.management.post(self.offices_url, json={
+        response = self.post_office({
             "name": "Shared office",
             "admin_phones": [self.first_phone, "+۹۸ ۹۱۲ ۰۰۰ ۰۱۰۱", self.second_phone],
         })
@@ -300,7 +310,7 @@ class OfficesTest(unittest.TestCase):
 
         for invalid in ("نام 09120000103", "02122223333", "+09120000103", "0912-000-103"):
             with self.subTest(phone=invalid):
-                create_office = self.management.post(self.offices_url, json={
+                create_office = self.post_office({
                     "name": "Invalid office", "admin_phones": [self.first_phone, invalid],
                 })
                 self.assertEqual(create_office.status_code, 400)
@@ -320,10 +330,10 @@ class OfficesTest(unittest.TestCase):
 
     def test_description_template_permission_is_scoped_to_office_and_rechecked_for_existing_sessions(self):
         self.superadmin()
-        disabled = self.management.post(self.offices_url, json={
+        disabled = self.post_office({
             "name": "Disabled", "admin_phones": [self.first_phone],
         }).json()
-        enabled = self.management.post(self.offices_url, json={
+        enabled = self.post_office({
             "name": "Enabled", "admin_phones": [self.second_phone], "description_template_enabled": True,
         }).json()
         self.assertFalse(disabled["description_template_enabled"])
@@ -371,7 +381,7 @@ class OfficesTest(unittest.TestCase):
     def test_shared_admin_phone_receives_permission_for_the_selected_office(self):
         self.superadmin()
         self.update_phones(1, [self.first_phone])
-        second = self.management.post(self.offices_url, json={
+        second = self.post_office({
             "name": "Second", "admin_phones": [self.first_phone],
         }).json()
         choice = self.verify_admin(self.first_phone)
@@ -385,10 +395,10 @@ class OfficesTest(unittest.TestCase):
     def test_shared_phone_selects_only_allowed_office_after_one_code(self):
         self.superadmin()
         self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)
-        second = self.management.post(self.offices_url, json={
+        second = self.post_office({
             "name": "Second", "admin_phones": [self.first_phone],
         }).json()
-        other = self.management.post(self.offices_url, json={
+        other = self.post_office({
             "name": "Other", "admin_phones": [self.second_phone],
         }).json()
         proof = self.login_proof(self.first_phone)
@@ -448,7 +458,7 @@ class OfficesTest(unittest.TestCase):
     def test_agent_shared_phone_registration_selection_and_office_isolation(self):
         self.superadmin()
         self.update_phones(1, [self.first_phone])
-        second = self.management.post(self.offices_url, json={
+        second = self.post_office({
             "name": "Second", "admin_phones": [self.first_phone],
         }).json()["id"]
         selection = self.verify_admin(self.first_phone)
@@ -505,7 +515,7 @@ class OfficesTest(unittest.TestCase):
     def test_agent_phone_edits_are_unique_within_the_office(self):
         self.superadmin()
         self.update_phones(1, [self.first_phone])
-        second = self.management.post(self.offices_url, json={
+        second = self.post_office({
             "name": "Second", "admin_phones": [self.first_phone],
         }).json()["id"]
         selection = self.verify_admin(self.first_phone)

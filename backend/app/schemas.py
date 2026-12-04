@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 PhoneInput = Annotated[str, Field(min_length=1, max_length=32)]
@@ -15,6 +15,7 @@ class OfficeCreate(OfficeAdminPhones):
     name: str = Field(min_length=1, max_length=120)
     admin_phones: list[PhoneInput] = Field(min_length=1, max_length=50)
     description_template_enabled: bool = False
+    telegram_bot_token: SecretStr = Field(min_length=1, max_length=160)
 
 
 class OfficeUpdate(OfficeAdminPhones):
@@ -32,6 +33,19 @@ class OfficeChoice(BaseModel):
 class OfficeOut(OfficeChoice):
     admin_phones: list[str]
     description_template_enabled: bool
+
+
+class OfficeTelegramUpdate(BaseModel):
+    token: SecretStr | None = Field(default=None, max_length=160)
+    enabled: bool
+
+
+class OfficeTelegramSettings(BaseModel):
+    enabled: bool = False
+    name: str | None = None
+    username: str | None = None
+    status: str = "unconfigured"
+    last_error: str | None = None
 
 
 class SuperAdminLogin(BaseModel):

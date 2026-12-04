@@ -112,7 +112,7 @@ class DescriptionTemplateTest(unittest.IsolatedAsyncioTestCase):
 
             bot = AsyncMock()
             with patch("app.bot.handlers.SessionLocal", self.session):
-                await _send_details(123, listing.unique_code, SimpleNamespace(bot=bot))
+                await _send_details(123, listing.unique_code, SimpleNamespace(bot=bot, bot_data={"office_id": 1}))
             self.assertIn(raw_description, bot.send_message.await_args_list[0].args[1])
 
             enabled = {**disabled, "llm_enabled": True}

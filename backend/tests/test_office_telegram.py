@@ -1,0 +1,141 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.bot.handlers import _save, _send_details, _session, _show_matches
+from app.bot.photos import send_listing_photos
+from app.database import Base, _migrate_buyer_sessions
+from app.models import Agent, BuyerSession, Listing, Office, OfficeTelegramBot
+from app.services.archive import set_bot
+from app.services.telegram_bots import token_cipher
+import test_offices
+
+
+class TelegramManagementTest(unittest.TestCase):
+    def test_create_office_attaches_valid_bot_and_rejects_bad_tokens_without_creating_offices(self):
+        office_test = test_offices.OfficesTest()
+        self.addCleanup(office_test.doCleanups)
+        office_test.setUp()
+        office_test.superadmin()
+        client = office_test.management
+        url = office_test.offices_url
+        token = "123456789:mock-not-a-live-token-unique"
+        body = {"name": "New office", "admin_phones": [office_test.first_phone], "telegram_bot_token": token}
+
+        with patch("app.services.telegram_bots.identify_bot", new=AsyncMock(return_value=(123456789, "Test", "ExampleBot"))):
+            created = client.post(url, json=body)
+            self.assertEqual(created.status_code, 201)
+            self.assertNotIn(token, created.text)
+            office_id = created.json()["id"]
+            status = client.get(f"{url}/{office_id}/telegram").json()
+            self.assertEqual((status["enabled"], status["username"]), (True, "ExampleBot"))
+            self.assertEqual(client.post(url, json={**body, "name": "Duplicate"}).status_code, 409)
+
+        with patch("app.services.telegram_bots.identify_bot", new=AsyncMock(side_effect=HTTPException(503, "Offline"))):
+            self.assertEqual(client.post(url, json={**body, "name": "Offline"}).status_code, 503)
+        self.assertEqual(client.post(url, json={**body, "name": "Invalid", "telegram_bot_token": "invalid"}).status_code, 400)
+        with patch("app.services.telegram_bots.identify_bot", new=AsyncMock()) as identify:
+            no_token = {"name": "Without bot", "admin_phones": body["admin_phones"]}
+            self.assertEqual(client.post(url, json=no_token).status_code, 422)
+            for value, expected_status in [(None, 422), ("", 422), (" \t ", 400)]:
+                with self.subTest(value=value):
+                    response = client.post(url, json={**no_token, "telegram_bot_token": value})
+                    self.assertEqual(response.status_code, expected_status)
+            identify.assert_not_awaited()
+        self.assertEqual([office["id"] for office in client.get(url).json()], [1, office_id])
+
+    def test_only_superadmin_can_assign_a_bot_and_the_token_is_write_only(self):
+        office_test = test_offices.OfficesTest()
+        self.addCleanup(office_test.doCleanups)
+        office_test.setUp()
+        client = office_test.management
+        url = f"{office_test.offices_url}/1/telegram"
+        token = "123456789:mock-not-a-live-token-unique"
+        settings = {"token": token, "enabled": True}
+        self.assertEqual(client.put(url, json=settings).status_code, 401)
+        office_test.superadmin()
+        second = office_test.post_office({
+            "name": "Second", "admin_phones": [office_test.second_phone],
+        }).json()["id"]
+        with patch("app.services.telegram_bots.identify_bot", new=AsyncMock(return_value=(123456789, "Test", "ExampleBot"))):
+            assigned = client.put(url, json=settings)
+            self.assertEqual(assigned.status_code, 200)
+            self.assertEqual(assigned.json()["username"], "ExampleBot")
+            self.assertNotIn(token, assigned.text)
+            self.assertEqual(client.put(f"{office_test.offices_url}/{second}/telegram", json=settings).status_code, 409)
+        self.assertEqual(client.put(url, json={"enabled": False}).status_code, 200)
+        with office_test.sessions() as db:
+            config = db.get(OfficeTelegramBot, 1)
+            self.assertFalse(config.enabled)
+            self.assertNotEqual(config.encrypted_token, token)
+            self.assertEqual(token_cipher().decrypt(config.encrypted_token.encode()).decode(), token)
+
+
+class TelegramOfficeIsolationTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", poolclass=StaticPool)
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        self.sessions = sessionmaker(self.engine)
+        with self.sessions.begin() as db:
+            db.add_all([Office(id=1, name="First"), Office(id=2, name="Second")])
+
+    def test_existing_buyer_session_is_migrated_and_kept_separate(self):
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE buyer_sessions")
+            connection.exec_driver_sql("CREATE TABLE buyer_sessions AS SELECT 1 AS id, 42 AS telegram_user_id, 42 AS chat_id, 'price' AS step")
+            for column in BuyerSession.__table__.columns:
+                if column.name in {"id", "office_id", "telegram_user_id", "chat_id", "step"}:
+                    continue
+                default = "0" if not column.nullable else "NULL"
+                if column.name == "updated_at":
+                    default = "'2026-01-01 00:00:00'"
+                connection.exec_driver_sql(f"ALTER TABLE buyer_sessions ADD COLUMN {column.name} DEFAULT {default}")
+            connection.exec_driver_sql("CREATE UNIQUE INDEX old_buyer_index ON buyer_sessions(telegram_user_id)")
+            _migrate_buyer_sessions(connection)
+            _migrate_buyer_sessions(connection)
+        with patch("app.bot.handlers.SessionLocal", self.sessions):
+            first = _session(1, 42, 42)
+            second = _session(2, 42, 42)
+            self.assertEqual((first.step, second.step), ("price", "idle"))
+            second.step = "area"
+            _save(second)
+            self.assertEqual((_session(1, 42, 42).step, _session(2, 42, 42).step), ("price", "area"))
+
+    async def test_search_and_details_are_restricted_to_the_bot_office(self):
+        with self.sessions.begin() as db:
+            db.add(Agent(id=2, office_id=2, phone="09120000000", name="Other office"))
+            db.add(Listing(office_id=2, agent_id=2, unique_code="12345678", divar_token="test",
+                           divar_url="test", title="Other listing", structured_text="Other listing"))
+        bot = AsyncMock()
+        context = SimpleNamespace(bot=bot, bot_data={"office_id": 1})
+        with patch("app.bot.handlers.SessionLocal", self.sessions):
+            await _send_details(42, "12345678", context)
+            self.assertIn("پیدا نشد", bot.send_message.await_args.args[1])
+            row = _session(1, 42, 42)
+            await _show_matches(42, row, context)
+            self.assertIn("پیدا نشد", bot.send_message.await_args.args[1])
+            context.bot_data["office_id"] = 2
+            await _send_details(42, "12345678", context)
+            self.assertIn("Other listing", bot.send_message.await_args_list[-2].args[1])
+
+    async def test_archive_file_is_uploaded_once_for_the_other_bot(self):
+        archive = SimpleNamespace(id=1, get_file=AsyncMock(return_value=SimpleNamespace(
+            download_as_bytearray=AsyncMock(return_value=bytearray(b"archived image")),
+        )))
+        bot = SimpleNamespace(id=2, send_photo=AsyncMock(return_value=SimpleNamespace(
+            photo=[SimpleNamespace(file_id="destination-file-id")],
+        )))
+        set_bot(archive)
+        self.addCleanup(set_bot, None)
+        with patch("app.bot.photos.SessionLocal", self.sessions):
+            for _ in range(2):
+                self.assertTrue(await send_listing_photos(bot, 2, 42, [("archive-file-id", "")]))
+        archive.get_file.assert_awaited_once_with("archive-file-id")
+        self.assertEqual([call.args[1] for call in bot.send_photo.await_args_list],
+                         [b"archived image", "destination-file-id"])

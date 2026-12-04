@@ -4,6 +4,14 @@ export type OfficeChoice = { id: number; name: string };
 export type Office = OfficeChoice & { admin_phones: string[]; description_template_enabled: boolean };
 export type OfficeSelection = { selection_token: string; offices: OfficeChoice[] };
 
+export type OfficeTelegramSettings = {
+  enabled: boolean;
+  name: string | null;
+  username: string | null;
+  status: "unconfigured" | "stopped" | "waiting" | "starting" | "running" | "error";
+  last_error: string | null;
+};
+
 export type Session = {
   role: Role;
   name: string;

@@ -148,8 +148,12 @@ def match_listings(
     deal_type: str | None = None,
     deposit: tuple[int | None, int | None] | None = None,
     rent: tuple[int | None, int | None] | None = None,
+    *,
+    office: int | None = None,
 ) -> list[Listing]:
     query = db.query(Listing)
+    if office is not None:
+        query = query.filter(Listing.office_id == office)
     if category:
         query = query.filter(Listing.category == category)
     if deal_type:

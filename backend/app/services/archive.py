@@ -5,7 +5,7 @@ from io import BytesIO
 
 import httpx
 from telegram import Bot
-from telegram.error import NetworkError, RetryAfter, TimedOut
+from telegram.error import NetworkError, RetryAfter, TelegramError, TimedOut
 
 from app.config import settings
 
@@ -22,6 +22,20 @@ def set_bot(bot: Bot | None) -> None:
 
 def archive_configured() -> bool:
     return bool(settings.telegram_archive_chat_id.strip() and _bot is not None)
+
+
+async def photo_from_archive(bot: Bot, file_id: str, *, reuse_file_id: bool) -> str | bytes | None:
+    archive_bot = _bot
+    if archive_bot is None:
+        return None
+    if reuse_file_id and archive_bot.id == bot.id:
+        return file_id
+    try:
+        file = await archive_bot.get_file(file_id)
+        return bytes(await file.download_as_bytearray())
+    except TelegramError as exc:
+        logger.warning("Telegram archive photo unavailable (%s)", type(exc).__name__)
+        return None
 
 
 async def _download(client: httpx.AsyncClient, url: str) -> bytes | None:
@@ -60,8 +74,8 @@ async def _send_one(chat_id: str, content: bytes) -> str | None:
             await asyncio.sleep(float(exc.retry_after) + 1)
         except (NetworkError, TimedOut):
             logger.warning("listing image upload stalled; retrying the same photo")
-        except Exception:
-            logger.exception("listing image was rejected")
+        except Exception as exc:
+            logger.warning("listing image was rejected (%s)", type(exc).__name__)
             return None
     return None
 
@@ -82,8 +96,8 @@ async def _send_text(bot: Bot, chat_id: str, text: str) -> bool:
             await asyncio.sleep(float(exc.retry_after) + 1)
         except (NetworkError, TimedOut):
             logger.warning("listing text upload stalled; retrying")
-        except Exception:
-            logger.exception("listing text was rejected")
+        except Exception as exc:
+            logger.warning("listing text was rejected (%s)", type(exc).__name__)
             return False
     return False
 

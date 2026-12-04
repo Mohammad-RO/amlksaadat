@@ -4,10 +4,12 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.bot.runner import configure_telegram_logging
 from app.database import init_db
 from app.routers import offices, superadmin
 from app.services.superadmin import require_management_origin
 
+configure_telegram_logging()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):

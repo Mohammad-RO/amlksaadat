@@ -107,6 +107,7 @@ def init_db() -> None:
         if engine.dialect.name == "sqlite":
             connection.exec_driver_sql("BEGIN IMMEDIATE")
         _initialize_offices(connection)
+        _migrate_buyer_sessions(connection)
     _migrate_agent_memberships(engine)
     _backfill_building_years()
 
@@ -117,6 +118,28 @@ def _migrate_office_features(connection) -> None:
         connection.exec_driver_sql("ALTER TABLE offices ADD COLUMN description_template_enabled BOOLEAN NOT NULL DEFAULT FALSE")
         # Offices created before this permission already had access to the settings.
         connection.exec_driver_sql("UPDATE offices SET description_template_enabled = TRUE")
+
+
+def _migrate_buyer_sessions(connection) -> None:
+    from app.models import BuyerSession
+
+    inspector = inspect(connection)
+    if "office_id" in {column["name"] for column in inspector.get_columns("buyer_sessions")}:
+        return
+    table = BuyerSession.__table__
+    if connection.dialect.name == "sqlite":
+        _replace_sqlite_table(connection, table, {"office_id": "1"})
+        return
+    quote = connection.dialect.identifier_preparer.quote
+    connection.exec_driver_sql("ALTER TABLE buyer_sessions ADD COLUMN office_id INTEGER NOT NULL DEFAULT 1 REFERENCES offices(id)")
+    for constraint in inspector.get_unique_constraints(table.name):
+        if constraint["column_names"] == ["telegram_user_id"]:
+            connection.exec_driver_sql(f"ALTER TABLE buyer_sessions DROP CONSTRAINT {quote(constraint['name'])}")
+    for index in inspector.get_indexes(table.name):
+        if index["unique"] and index["column_names"] == ["telegram_user_id"] and not index.get("duplicates_constraint"):
+            connection.exec_driver_sql(f"DROP INDEX {quote(index['name'])}")
+    connection.exec_driver_sql("ALTER TABLE buyer_sessions ADD CONSTRAINT uq_buyer_sessions_office_user UNIQUE (office_id, telegram_user_id)")
+    connection.exec_driver_sql("ALTER TABLE buyer_sessions ALTER COLUMN office_id DROP DEFAULT")
 
 
 def _replace_sqlite_table(connection, table, expressions=None) -> None:

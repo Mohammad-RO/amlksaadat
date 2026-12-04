@@ -40,6 +40,29 @@ class OfficeAdminAccess(Base):
     office: Mapped[Office] = relationship(viewonly=True)
 
 
+class OfficeTelegramBot(Base):
+    __tablename__ = "office_telegram_bots"
+
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), primary_key=True)
+    bot_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    username: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_token: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="stopped", nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+
+class TelegramPhotoCache(Base):
+    __tablename__ = "telegram_photo_cache"
+
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), primary_key=True)
+    bot_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    archive_file_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    file_id: Mapped[str] = mapped_column(String(256), nullable=False)
+
+
 class SuperadminSession(Base):
     __tablename__ = "superadmin_sessions"
 
@@ -155,9 +178,11 @@ class Listing(Base):
 
 class BuyerSession(Base):
     __tablename__ = "buyer_sessions"
+    __table_args__ = (UniqueConstraint("office_id", "telegram_user_id", name="uq_buyer_sessions_office_user"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    telegram_user_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True, nullable=False)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"), nullable=False)
+    telegram_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     step: Mapped[str] = mapped_column(String(20), default="idle", nullable=False)
     area: Mapped[float | None] = mapped_column(Float, nullable=True)

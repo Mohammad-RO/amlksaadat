@@ -1,10 +1,10 @@
 import logging
 
-import httpx
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, KeyboardButton, ReplyKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from app.database import SessionLocal
+from app.bot.photos import listing_photo_references, send_listing_photos
+from app.database import SessionLocal, write_transaction
 from app.models import BuyerSession, Listing
 from app.services.archive import telegram_text_chunks
 from app.services.llm import listing_details, listing_preview
@@ -160,26 +160,23 @@ AGE_KEYBOARD = _choice_keyboard(list(AGE_CHOICES), 2, with_back=True)
 BEDROOM_KEYBOARD = _choice_keyboard(list(BEDROOM_CHOICES), 2, with_back=True)
 
 
-def _session(user_id: int, chat_id: int) -> BuyerSession:
-    db = SessionLocal()
-    try:
-        row = db.query(BuyerSession).filter(BuyerSession.telegram_user_id == user_id).one_or_none()
-        if row is None:
-            row = BuyerSession(telegram_user_id=user_id, chat_id=chat_id, step="idle")
-            db.add(row)
-        row.chat_id = chat_id
-        db.commit()
+def _session(office: int, user_id: int, chat_id: int) -> BuyerSession:
+    with SessionLocal() as db:
+        with write_transaction(db):
+            row = db.query(BuyerSession).filter_by(office_id=office, telegram_user_id=user_id).with_for_update().one_or_none()
+            if row is None:
+                row = BuyerSession(office_id=office, telegram_user_id=user_id, chat_id=chat_id, step="idle")
+                db.add(row)
+            row.chat_id = chat_id
         db.refresh(row)
         db.expunge(row)
         return row
-    finally:
-        db.close()
 
 
 def _save(row: BuyerSession) -> None:
     db = SessionLocal()
     try:
-        current = db.query(BuyerSession).filter(BuyerSession.telegram_user_id == row.telegram_user_id).one()
+        current = db.query(BuyerSession).filter_by(id=row.id, office_id=row.office_id).one()
         current.step = row.step
         current.area = row.area
         current.price = row.price
@@ -220,9 +217,10 @@ def _preview_listing(text: str) -> str:
 
 
 async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_TYPE) -> None:
+    office = context.bot_data["office_id"]
     db = SessionLocal()
     try:
-        listing = db.query(Listing).filter(Listing.unique_code == code).one_or_none()
+        listing = db.query(Listing).filter_by(office_id=office, unique_code=code).one_or_none()
         if listing is None:
             await context.bot.send_message(chat_id, "آگهی با این کد پیدا نشد.")
             return
@@ -239,30 +237,12 @@ async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_T
     for chunk in telegram_text_chunks(text):
         await context.bot.send_message(chat_id, chunk)
 
-    photos: list[str | bytes] = file_ids
-    if not photos and urls:
-        photos = await _download_images(urls)
-    if not photos:
+    photos = listing_photo_references(file_ids, urls)
+    if not await send_listing_photos(context.bot, office, chat_id, photos):
+        if file_ids and len(file_ids) != len(urls) and urls:
+            if await send_listing_photos(context.bot, office, chat_id, [("", url) for url in urls]):
+                return
         await context.bot.send_message(chat_id, "عکسی برای این آگهی موجود نیست.")
-        return
-    if len(photos) == 1:
-        await context.bot.send_photo(chat_id, photos[0])
-        return
-    media = [InputMediaPhoto(item) for item in photos[:10]]
-    await context.bot.send_media_group(chat_id, media)
-
-
-async def _download_images(urls: list[str]) -> list[bytes]:
-    photos: list[bytes] = []
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        for url in urls[:8]:
-            try:
-                response = await client.get(url, headers={"User-Agent": "Mozilla/5.0"})
-                response.raise_for_status()
-                photos.append(response.content)
-            except httpx.HTTPError:
-                logger.warning("could not download listing image")
-    return photos
 
 
 def _caption(text: str) -> str:
@@ -277,16 +257,9 @@ async def _send_match(chat_id: int, code: str, text: str, file_id: str, url: str
         [[InlineKeyboardButton("اطلاعات بیشتر و تماس", callback_data=f"more:{code}")]]
     )
     caption = _caption(text)
-    photo: str | bytes | None = file_id or None
-    if photo is None and url:
-        downloaded = await _download_images([url])
-        photo = downloaded[0] if downloaded else None
-    if photo is not None:
-        try:
-            await context.bot.send_photo(chat_id, photo, caption=caption, reply_markup=keyboard)
-            return
-        except Exception:
-            logger.exception("could not send listing preview photo")
+    if await send_listing_photos(context.bot, context.bot_data["office_id"], chat_id, [(file_id, url)],
+                                 caption=caption, reply_markup=keyboard):
+        return
     await context.bot.send_message(chat_id, caption, reply_markup=keyboard)
 
 
@@ -304,6 +277,7 @@ async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.D
             age=_bounds(row.age_skipped, row.age_min, row.age_max),
             category=row.category or None,
             deal_type=row.deal_type or None,
+            office=context.bot_data["office_id"],
         )
         payload = []
         for item in found:
@@ -472,7 +446,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     if update.effective_chat.type != "private":
         return
-    row = _session(update.effective_user.id, update.effective_chat.id)
+    row = _session(context.bot_data["office_id"], update.effective_user.id, update.effective_chat.id)
     _reset_search(row)
     await update.message.reply_text(
         "سلام.\n"
@@ -488,13 +462,13 @@ async def continue_search(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     if update.effective_chat.type != "private":
         return
-    row = _session(update.effective_user.id, update.effective_chat.id)
+    row = _session(context.bot_data["office_id"], update.effective_user.id, update.effective_chat.id)
     await _resume(update.message, row)
 
 
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    if query is None or query.data is None or update.effective_chat is None:
+    if query is None or query.data is None or update.effective_chat is None or update.effective_chat.type != "private":
         return
     await query.answer()
     if not query.data.startswith("more:"):
@@ -514,7 +488,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _send_details(update.effective_chat.id, normalized, context)
         return
 
-    row = _session(update.effective_user.id, update.effective_chat.id)
+    row = _session(context.bot_data["office_id"], update.effective_user.id, update.effective_chat.id)
     if text == RESTART:
         _reset_search(row)
         await update.message.reply_text(DEAL_PROMPT, reply_markup=DEAL_KEYBOARD)
@@ -631,7 +605,13 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
-def register_handlers(application: Application) -> None:
+async def _log_handler_error(_update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.warning("Telegram handler failed for office %s (%s)", context.bot_data["office_id"], type(context.error).__name__)
+
+
+def register_handlers(application: Application, office_id: int) -> None:
+    application.bot_data["office_id"] = office_id
+    application.add_error_handler(_log_handler_error)
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("continue", continue_search))
     application.add_handler(CallbackQueryHandler(on_callback))
