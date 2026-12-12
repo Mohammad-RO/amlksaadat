@@ -9,6 +9,7 @@ from app.models import BuyerSession, Listing
 from app.services.archive import telegram_text_chunks
 from app.services.llm import listing_details, listing_preview
 from app.services.matching import match_listings
+from app.services.telegram_filters import ANY, NO_RENT, default_filter_options, filter_choices, get_filter_settings
 from app.utils import to_english_digits
 
 logger = logging.getLogger(__name__)
@@ -18,67 +19,10 @@ RENT_DEAL = "رهن و اجاره"
 RESTART = "شروع دوباره"
 CONTINUE = "ادامه"
 BACK = "مرحله قبل"
-ANY = "مهم نیست"
-NO_RENT = "بدون اجاره"
 RESIDENTIAL = "مسکونی"
 COMMERCIAL = "اداری و تجاری"
 DEAL_CHOICES = {BUY: "sell", RENT_DEAL: "rent"}
 KIND_CHOICES = {RESIDENTIAL: "residential", COMMERCIAL: "commercial"}
-BILLION = 1_000_000_000
-MILLION = 1_000_000
-AREA_CHOICES: dict[str, tuple[float, float | None] | None] = {
-    "70 تا 90 متر": (70, 90),
-    "90 تا 110 متر": (90, 110),
-    "110 تا 130 متر": (110, 130),
-    "130 تا 160 متر": (130, 160),
-    "160 تا 190 متر": (160, 190),
-    "190 تا 230 متر": (190, 230),
-    "230 تا 270 متر": (230, 270),
-    "270 متر به بالا": (270, None),
-    ANY: None,
-}
-PRICE_CHOICES: dict[str, tuple[int | None, int | None] | None] = {
-    "تا 50 میلیارد تومان": (None, 50 * BILLION),
-    "تا 70 میلیارد تومان": (None, 70 * BILLION),
-    "تا 90 میلیارد تومان": (None, 90 * BILLION),
-    "تا 110 میلیارد تومان": (None, 110 * BILLION),
-    "تا 140 میلیارد تومان": (None, 140 * BILLION),
-    "تا 170 میلیارد تومان": (None, 170 * BILLION),
-    "تا 200 میلیارد تومان": (None, 200 * BILLION),
-    "تا 250 میلیارد تومان": (None, 250 * BILLION),
-    "تا 300 میلیارد تومان": (None, 300 * BILLION),
-    "300 میلیارد به بالا": (300 * BILLION, None),
-    ANY: None,
-}
-DEPOSIT_CHOICES: dict[str, tuple[int | None, int | None] | None] = {
-    "1 میلیارد تومان": (None, 1 * BILLION),
-    "3 میلیارد تومان": (None, 3 * BILLION),
-    "5 میلیارد تومان": (None, 5 * BILLION),
-    "7 میلیارد تومان": (None, 7 * BILLION),
-    "10 میلیارد تومان": (None, 10 * BILLION),
-    "13 میلیارد تومان": (None, 13 * BILLION),
-    "20 میلیارد تومان": (None, 20 * BILLION),
-    "25 میلیارد تومان": (None, 25 * BILLION),
-    "30 میلیارد تومان": (None, 30 * BILLION),
-    "40 میلیارد تومان": (None, 40 * BILLION),
-    "50 میلیارد تومان": (None, 50 * BILLION),
-    "بالای 50 میلیارد تومان": (50 * BILLION, None),
-    ANY: None,
-}
-RENT_CHOICES: dict[str, tuple[int | None, int | None] | None] = {
-    NO_RENT: (0, 0),
-    "20 میلیون تومان": (None, 20 * MILLION),
-    "40 میلیون تومان": (None, 40 * MILLION),
-    "60 میلیون تومان": (None, 60 * MILLION),
-    "80 میلیون تومان": (None, 80 * MILLION),
-    "100 میلیون تومان": (None, 100 * MILLION),
-    "150 میلیون تومان": (None, 150 * MILLION),
-    "200 میلیون تومان": (None, 200 * MILLION),
-    "250 میلیون تومان": (None, 250 * MILLION),
-    "300 میلیون تومان": (None, 300 * MILLION),
-    "300 میلیون تومان به بالا": (300 * MILLION, None),
-    ANY: None,
-}
 AGE_CHOICES: dict[str, tuple[int, int | None] | None] = {
     "نوساز": (0, 1),
     "کمتر از 5 سال": (0, 4),
@@ -152,12 +96,22 @@ KIND_KEYBOARD = ReplyKeyboardMarkup(
     [_rtl_row([RESIDENTIAL, COMMERCIAL]), _rtl_row([BACK, RESTART])],
     resize_keyboard=True,
 )
-AREA_KEYBOARD = _choice_keyboard(list(AREA_CHOICES), 2, with_back=True)
-PRICE_KEYBOARD = _choice_keyboard(list(PRICE_CHOICES), 1, with_back=True)
-DEPOSIT_KEYBOARD = _choice_keyboard(list(DEPOSIT_CHOICES), 1, with_back=True)
-RENT_KEYBOARD = _choice_keyboard(list(RENT_CHOICES), 1, with_back=True)
 AGE_KEYBOARD = _choice_keyboard(list(AGE_CHOICES), 2, with_back=True)
 BEDROOM_KEYBOARD = _choice_keyboard(list(BEDROOM_CHOICES), 2, with_back=True)
+
+
+FILTER_PROMPTS = {
+    "area": (AREA_PROMPT, "یکی از بازه‌های متراژ را انتخاب کنید.", 2),
+    "price": (PRICE_PROMPT, "یکی از گزینه‌های حداکثر قیمت را انتخاب کنید.", 1),
+    "deposit": (DEPOSIT_PROMPT, "یکی از گزینه‌های حداکثر رهن را انتخاب کنید.", 1),
+    "rent": (RENT_PROMPT, "یکی از گزینه‌های حداکثر اجاره را انتخاب کنید.", 1),
+}
+STATIC_PROMPTS = {
+    "deal": (DEAL_PROMPT, DEAL_KEYBOARD),
+    "kind": (KIND_PROMPT, KIND_KEYBOARD),
+    "age": (AGE_PROMPT, AGE_KEYBOARD),
+    "bedrooms": (BEDROOM_PROMPT, BEDROOM_KEYBOARD),
+}
 
 
 def _session(office: int, user_id: int, chat_id: int) -> BuyerSession:
@@ -178,6 +132,7 @@ def _save(row: BuyerSession) -> None:
     try:
         current = db.query(BuyerSession).filter_by(id=row.id, office_id=row.office_id).one()
         current.step = row.step
+        current.filter_menu = row.filter_menu
         current.area = row.area
         current.price = row.price
         current.bedrooms = row.bedrooms
@@ -316,6 +271,7 @@ async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.D
 
 def _reset_search(row: BuyerSession) -> None:
     row.step = "deal"
+    row.filter_menu = None
     row.category = ""
     row.deal_type = ""
     row.area = None
@@ -353,92 +309,55 @@ def _store_range(row: BuyerSession, prefix: str, value) -> None:
     setattr(row, f"{prefix}_max", high)
 
 
-def _after_area_prompt(row: BuyerSession) -> tuple[str, ReplyKeyboardMarkup]:
-    if row.deal_type == "rent":
-        return DEPOSIT_PROMPT, DEPOSIT_KEYBOARD
-    return PRICE_PROMPT, PRICE_KEYBOARD
-
-
-def _after_area_step(row: BuyerSession) -> str:
-    return "deposit" if row.deal_type == "rent" else "price"
+async def _show_filter_menu(message, row: BuyerSession, *, invalid_choice: bool = False) -> None:
+    with SessionLocal() as db:
+        options = get_filter_settings(db, row.office_id).options
+    choices = filter_choices(options, row.step, row.deal_type)
+    row.filter_menu = {"step": row.step, "choices": choices}
+    _save(row)
+    prompt, retry_prompt, columns = FILTER_PROMPTS[row.step]
+    keyboard = _choice_keyboard(list(choices), columns, with_back=True)
+    await message.reply_text(retry_prompt if invalid_choice else prompt, reply_markup=keyboard)
 
 
 async def _resume(message, row: BuyerSession) -> None:
-    if row.step == "deal":
-        await message.reply_text(DEAL_PROMPT, reply_markup=DEAL_KEYBOARD)
-        return
-    if row.step == "kind":
-        await message.reply_text(KIND_PROMPT, reply_markup=KIND_KEYBOARD)
-        return
-    if row.step == "price":
-        await message.reply_text(PRICE_PROMPT, reply_markup=PRICE_KEYBOARD)
-        return
-    if row.step == "deposit":
-        await message.reply_text(DEPOSIT_PROMPT, reply_markup=DEPOSIT_KEYBOARD)
-        return
-    if row.step == "rent":
-        await message.reply_text(RENT_PROMPT, reply_markup=RENT_KEYBOARD)
-        return
-    if row.step == "age":
-        await message.reply_text(AGE_PROMPT, reply_markup=AGE_KEYBOARD)
-        return
-    if row.step == "bedrooms":
-        await message.reply_text(BEDROOM_PROMPT, reply_markup=BEDROOM_KEYBOARD)
-        return
-    if row.step == "area":
-        await message.reply_text(AREA_PROMPT, reply_markup=AREA_KEYBOARD)
-        return
-    await message.reply_text(
-        "جستجویی در جریان نیست.\nبرای شروع، «شروع دوباره» را بزنید.",
-        reply_markup=MENU,
-    )
+    if row.step in FILTER_PROMPTS:
+        await _show_filter_menu(message, row)
+    elif row.step in STATIC_PROMPTS:
+        prompt, keyboard = STATIC_PROMPTS[row.step]
+        await message.reply_text(prompt, reply_markup=keyboard)
+    else:
+        await message.reply_text(
+            "جستجویی در جریان نیست.\nبرای شروع، «شروع دوباره» را بزنید.",
+            reply_markup=MENU,
+        )
+
+
+async def _move_to(message, row: BuyerSession, step: str) -> None:
+    row.step = step
+    row.filter_menu = None
+    if step not in FILTER_PROMPTS:
+        _save(row)
+    await _resume(message, row)
 
 
 async def _go_back(message, row: BuyerSession) -> None:
-    if row.step == "kind":
-        row.step = "deal"
-        _save(row)
-        await message.reply_text(DEAL_PROMPT, reply_markup=DEAL_KEYBOARD)
-        return
-    if row.step == "area":
-        row.step = "kind"
-        _save(row)
-        await message.reply_text(KIND_PROMPT, reply_markup=KIND_KEYBOARD)
-        return
-    if row.step == "price":
-        row.step = "area"
-        _save(row)
-        await message.reply_text(AREA_PROMPT, reply_markup=AREA_KEYBOARD)
-        return
-    if row.step == "deposit":
-        row.step = "area"
-        _save(row)
-        await message.reply_text(AREA_PROMPT, reply_markup=AREA_KEYBOARD)
-        return
-    if row.step == "rent":
-        row.step = "deposit"
-        _save(row)
-        await message.reply_text(DEPOSIT_PROMPT, reply_markup=DEPOSIT_KEYBOARD)
-        return
-    if row.step == "age":
-        if row.deal_type == "rent":
-            row.step = "rent"
-            _save(row)
-            await message.reply_text(RENT_PROMPT, reply_markup=RENT_KEYBOARD)
-            return
-        row.step = "price"
-        _save(row)
-        await message.reply_text(PRICE_PROMPT, reply_markup=PRICE_KEYBOARD)
-        return
-    if row.step == "bedrooms":
-        row.step = "age"
-        _save(row)
-        await message.reply_text(AGE_PROMPT, reply_markup=AGE_KEYBOARD)
-        return
-    await message.reply_text(
-        "جستجویی در جریان نیست.\nبرای شروع، «شروع دوباره» را بزنید.",
-        reply_markup=MENU,
-    )
+    previous = {
+        "kind": "deal",
+        "area": "kind",
+        "price": "area",
+        "deposit": "area",
+        "rent": "deposit",
+        "age": "rent" if row.deal_type == "rent" else "price",
+        "bedrooms": "age",
+    }.get(row.step)
+    if previous:
+        await _move_to(message, row, previous)
+    else:
+        await message.reply_text(
+            "جستجویی در جریان نیست.\nبرای شروع، «شروع دوباره» را بزنید.",
+            reply_markup=MENU,
+        )
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -521,50 +440,27 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await update.message.reply_text("یکی از دو نوع ملک را انتخاب کنید.", reply_markup=KIND_KEYBOARD)
             return
         row.category = KIND_CHOICES[text]
-        row.step = "area"
-        _save(row)
-        await update.message.reply_text(AREA_PROMPT, reply_markup=AREA_KEYBOARD)
+        await _move_to(update.message, row, "area")
         return
 
-    if row.step == "area":
-        if text not in AREA_CHOICES:
-            await update.message.reply_text("یکی از بازه‌های متراژ را انتخاب کنید.", reply_markup=AREA_KEYBOARD)
+    if row.step in FILTER_PROMPTS:
+        menu = row.filter_menu
+        if menu is not None and menu["step"] == row.step:
+            choices = menu["choices"]
+        else:
+            # Conversations started before this feature used the default keyboard.
+            choices = filter_choices(default_filter_options(), row.step, row.deal_type)
+        if normalized not in choices:
+            await _show_filter_menu(update.message, row, invalid_choice=True)
             return
-        _store_range(row, "area", AREA_CHOICES[text])
-        row.step = _after_area_step(row)
-        _save(row)
-        prompt, keyboard = _after_area_prompt(row)
-        await update.message.reply_text(prompt, reply_markup=keyboard)
-        return
-
-    if row.step == "price":
-        if text not in PRICE_CHOICES:
-            await update.message.reply_text("یکی از بازه‌های قیمت را انتخاب کنید.", reply_markup=PRICE_KEYBOARD)
-            return
-        _store_range(row, "price", PRICE_CHOICES[text])
-        row.step = "age"
-        _save(row)
-        await update.message.reply_text(AGE_PROMPT, reply_markup=AGE_KEYBOARD)
-        return
-
-    if row.step == "deposit":
-        if text not in DEPOSIT_CHOICES:
-            await update.message.reply_text("یکی از گزینه‌های حداکثر رهن را انتخاب کنید.", reply_markup=DEPOSIT_KEYBOARD)
-            return
-        _store_range(row, "deposit", DEPOSIT_CHOICES[text])
-        row.step = "rent"
-        _save(row)
-        await update.message.reply_text(RENT_PROMPT, reply_markup=RENT_KEYBOARD)
-        return
-
-    if row.step == "rent":
-        if text not in RENT_CHOICES:
-            await update.message.reply_text("یکی از گزینه‌های حداکثر اجاره را انتخاب کنید.", reply_markup=RENT_KEYBOARD)
-            return
-        _store_range(row, "rent", RENT_CHOICES[text])
-        row.step = "age"
-        _save(row)
-        await update.message.reply_text(AGE_PROMPT, reply_markup=AGE_KEYBOARD)
+        _store_range(row, row.step, choices[normalized])
+        next_step = {
+            "area": "deposit" if row.deal_type == "rent" else "price",
+            "price": "age",
+            "deposit": "rent",
+            "rent": "age",
+        }[row.step]
+        await _move_to(update.message, row, next_step)
         return
 
     if row.step == "age":

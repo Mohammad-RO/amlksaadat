@@ -8,12 +8,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from telegram.error import RetryAfter
 
-from app.bot.handlers import _save, _send_details, _session, _show_matches
+from app.bot.handlers import _save, _send_details, _session, _show_matches, on_text
 from app.bot.photos import send_listing_photos
 from app.database import Base, _migrate_buyer_sessions
 from app.models import Agent, BuyerSession, Listing, Office, OfficeTelegramBot
+from app.schemas import TelegramFilterSettings
 from app.services.archive import set_bot
 from app.services.telegram_bots import token_cipher
+from app.services.telegram_filters import get_filter_settings, save_filter_settings
 import test_offices
 
 
@@ -91,7 +93,7 @@ class TelegramOfficeIsolationTest(unittest.IsolatedAsyncioTestCase):
             connection.exec_driver_sql("DROP TABLE buyer_sessions")
             connection.exec_driver_sql("CREATE TABLE buyer_sessions AS SELECT 1 AS id, 42 AS telegram_user_id, 42 AS chat_id, 'price' AS step")
             for column in BuyerSession.__table__.columns:
-                if column.name in {"id", "office_id", "telegram_user_id", "chat_id", "step"}:
+                if column.name in {"id", "office_id", "telegram_user_id", "chat_id", "step", "filter_menu"}:
                     continue
                 default = "0" if not column.nullable else "NULL"
                 if column.name == "updated_at":
@@ -104,9 +106,66 @@ class TelegramOfficeIsolationTest(unittest.IsolatedAsyncioTestCase):
             first = _session(1, 42, 42)
             second = _session(2, 42, 42)
             self.assertEqual((first.step, second.step), ("price", "idle"))
+            self.assertIsNone(first.filter_menu)
             second.step = "area"
             _save(second)
             self.assertEqual((_session(1, 42, 42).step, _session(2, 42, 42).step), ("price", "area"))
+
+    async def test_bot_uses_office_filters_and_keeps_a_displayed_choice_valid(self):
+        def save_config(revision, **changes):
+            with self.sessions() as db:
+                options = get_filter_settings(db, 1).options.model_dump()
+                settings = TelegramFilterSettings(options={**options, **changes}, revision=revision)
+                self.assertIsNotNone(save_filter_settings(db, 1, settings))
+
+        async def press(office, text, user=42):
+            message = SimpleNamespace(text=text, reply_text=AsyncMock())
+            update = SimpleNamespace(
+                effective_chat=SimpleNamespace(type="private", id=user),
+                effective_user=SimpleNamespace(id=user),
+                message=message,
+            )
+            await on_text(update, SimpleNamespace(bot_data={"office_id": office}))
+            keyboard = message.reply_text.await_args.kwargs["reply_markup"].keyboard
+            return [button.text for row in keyboard for button in row]
+
+        save_config(
+            0,
+            buy_area=[{"minimum": 200, "maximum": 250}],
+            buy_prices=[70_000_000_000],
+            rent_area=[{"minimum": 30, "maximum": 40}],
+            deposits=[1_500_000_000],
+            rents=[35_000_000],
+        )
+        with patch("app.bot.handlers.SessionLocal", self.sessions):
+            await press(1, "خرید")
+            area = await press(1, "مسکونی")
+            self.assertEqual(area[:3], ["250 متر به بالا", "200 تا 250 متر", "مهم نیست"])
+            price = await press(1, "۲۵۰ متر به بالا")
+            self.assertEqual(price[:3], ["تا 70 میلیارد تومان", "70 میلیارد به بالا", "مهم نیست"])
+            save_config(1, buy_prices=[85_000_000_000])
+            await press(1, "تا 70 میلیارد تومان")
+            first = _session(1, 42, 42)
+            self.assertEqual((first.area_min, first.area_max), (250, None))
+            self.assertEqual((first.price_min, first.price_max), (None, 70_000_000_000))
+            self.assertEqual(first.step, "age")
+            self.assertIn("تا 85 میلیارد تومان", await press(1, "مرحله قبل"))
+
+            await press(2, "خرید")
+            self.assertIn("70 تا 90 متر", await press(2, "مسکونی"))
+            self.assertIn("تا 50 میلیارد تومان", await press(2, "مهم نیست"))
+
+            await press(1, "رهن و اجاره", user=43)
+            rent_area = await press(1, "مسکونی", user=43)
+            self.assertIn("30 تا 40 متر", rent_area)
+            deposit = await press(1, "30 تا 40 متر", user=43)
+            self.assertEqual(deposit[:3], ["1.5 میلیارد تومان", "بالای 1.5 میلیارد تومان", "مهم نیست"])
+            rent = await press(1, "1.5 میلیارد تومان", user=43)
+            self.assertEqual(rent[:4], ["بدون اجاره", "35 میلیون تومان", "35 میلیون تومان به بالا", "مهم نیست"])
+            await press(1, "بدون اجاره", user=43)
+            second = _session(1, 43, 43)
+            self.assertEqual((second.deposit_min, second.deposit_max), (None, 1_500_000_000))
+            self.assertEqual((second.rent_min, second.rent_max), (0, 0))
 
     async def test_search_and_details_are_restricted_to_the_bot_office(self):
         with self.sessions.begin() as db:

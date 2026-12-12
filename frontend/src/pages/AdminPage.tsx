@@ -2,16 +2,17 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, clearToken, createAgent, listAgents, systemHealth, updateAgent } from "../api";
 import type { Agent } from "../types";
-import { HouseIcon, LogoMark, LogoutIcon, PencilIcon, UserIcon } from "../icons";
+import { HouseIcon, LogoMark, LogoutIcon, MegaphoneIcon, PencilIcon, UserIcon } from "../icons";
 import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import { DescriptionTemplateSection } from "./DescriptionTemplateSection";
 import { DivarColleaguesSection } from "./DivarColleaguesSection";
+import { TelegramFiltersSection } from "./TelegramFiltersSection";
 
 const emptyEdit = { id: 0, name: "", phone: "" };
 
 export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeName: string; descriptionTemplateEnabled: boolean }) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"agents" | "divar" | "description">("divar");
+  const [tab, setTab] = useState<"agents" | "divar" | "description" | "telegram">("divar");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -150,6 +151,14 @@ export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeNa
           <UserIcon className="h-4 w-4" />
           مشاوران خارج از پنل دیوار
         </button>
+        <button
+          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "telegram" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+          onClick={() => setTab("telegram")}
+          aria-current={selectedTab === "telegram" ? "page" : undefined}
+        >
+          <MegaphoneIcon className="h-4 w-4" />
+          تنظیمات بات تلگرام
+        </button>
       </nav>
       {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm leading-7 text-danger">{error}</p>}
 
@@ -157,6 +166,8 @@ export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeNa
         <DivarColleaguesSection />
       ) : selectedTab === "description" ? (
         <DescriptionTemplateSection />
+      ) : selectedTab === "telegram" ? (
+        <TelegramFiltersSection />
       ) : (
         <>
           <form onSubmit={onCreate} className="mt-6 grid gap-3 rounded-[28px] border border-panel-line bg-white p-4 shadow-[0_10px_30px_rgba(40,90,50,0.06)] sm:grid-cols-2 sm:p-5 lg:grid-cols-[1fr_1fr_auto]">

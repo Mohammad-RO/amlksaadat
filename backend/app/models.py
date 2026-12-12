@@ -54,6 +54,14 @@ class OfficeTelegramBot(Base):
     checked_at: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
 
+class OfficeTelegramFilters(Base):
+    __tablename__ = "office_telegram_filters"
+
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), primary_key=True)
+    options: Mapped[dict] = mapped_column(JSON, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class TelegramPhotoCache(Base):
     __tablename__ = "telegram_photo_cache"
 
@@ -185,6 +193,7 @@ class BuyerSession(Base):
     telegram_user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     step: Mapped[str] = mapped_column(String(20), default="idle", nullable=False)
+    filter_menu: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     area: Mapped[float | None] = mapped_column(Float, nullable=True)
     price: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     bedrooms: Mapped[int | None] = mapped_column(Integer, nullable=True)

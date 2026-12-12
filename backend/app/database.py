@@ -124,7 +124,10 @@ def _migrate_buyer_sessions(connection) -> None:
     from app.models import BuyerSession
 
     inspector = inspect(connection)
-    if "office_id" in {column["name"] for column in inspector.get_columns("buyer_sessions")}:
+    columns = {column["name"] for column in inspector.get_columns("buyer_sessions")}
+    if "filter_menu" not in columns:
+        connection.exec_driver_sql("ALTER TABLE buyer_sessions ADD COLUMN filter_menu JSON")
+    if "office_id" in columns:
         return
     table = BuyerSession.__table__
     if connection.dialect.name == "sqlite":

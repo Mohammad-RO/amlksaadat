@@ -23,6 +23,7 @@ from app.schemas import (
     DivarPhoneIn,
     DivarRefreshOut,
     DivarSyncOut,
+    TelegramFilterSettings,
 )
 from app.services.divar_import import office_sync, sync_result_note
 from app.services.divar_panel import (
@@ -35,10 +36,24 @@ from app.services.divar_panel import (
     start_divar_login,
 )
 from app.services.llm import get_description_template, save_description_template
+from app.services.telegram_filters import get_filter_settings, save_filter_settings
 from app.utils import format_jalali, normalize_registered_mobile
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 logger = logging.getLogger(__name__)
+
+
+@router.get("/telegram-filters", response_model=TelegramFilterSettings)
+def read_telegram_filters(db: Session = Depends(get_db)) -> TelegramFilterSettings:
+    return get_filter_settings(db, office_id(db))
+
+
+@router.put("/telegram-filters", response_model=TelegramFilterSettings)
+def update_telegram_filters(body: TelegramFilterSettings, db: Session = Depends(get_db)) -> TelegramFilterSettings:
+    saved = save_filter_settings(db, office_id(db), body)
+    if saved is None:
+        raise HTTPException(409, "تنظیمات تغییر کرده است. آخرین نسخه را بارگذاری کنید و دوباره تلاش کنید.")
+    return saved
 
 
 def _require_description_template_access(office: Office = Depends(require_admin)) -> None:

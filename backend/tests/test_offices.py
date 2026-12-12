@@ -104,6 +104,47 @@ class OfficesTest(unittest.TestCase):
             "office_id": office_id, "selection_token": selection["selection_token"],
         })
 
+    def test_telegram_filter_settings_are_validated_and_scoped_to_the_current_office(self):
+        self.superadmin()
+        self.assertEqual(self.update_phones(1, [self.first_phone]).status_code, 200)
+        self.assertEqual(self.post_office({"name": "Second", "admin_phones": [self.second_phone]}).status_code, 201)
+        first = self.headers(self.verify_admin(self.first_phone)["token"])
+        second = self.headers(self.verify_admin(self.second_phone)["token"])
+        path = "/api/admin/telegram-filters"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        agent = self.headers(create_token("1", "agent", "Test agent"))
+        self.assertEqual(self.client.get(path, headers=agent).status_code, 403)
+
+        defaults = self.client.get(path, headers=first).json()
+        self.assertEqual(defaults, self.client.get(path, headers=second).json())
+        self.assertEqual(defaults["revision"], 0)
+        payload = {"revision": 0, "options": {
+            **defaults["options"],
+            "buy_area": [{"minimum": 200, "maximum": 250}, {"minimum": 70, "maximum": 90}],
+            "buy_prices": [80_000_000_000, 70_000_000_000],
+        }}
+        saved = self.client.put(path, headers=first, json=payload)
+        self.assertEqual(saved.status_code, 200)
+        result = saved.json()
+        self.assertEqual(result["revision"], 1)
+        self.assertEqual(result["options"]["buy_area"][0], {"minimum": 70, "maximum": 90})
+        self.assertEqual(result["options"]["buy_prices"], [70_000_000_000, 80_000_000_000])
+        self.assertEqual(self.client.get(path, headers=second).json(), defaults)
+        self.assertEqual(self.client.put(path, headers=first, json=payload).status_code, 409)
+
+        for label, bad_value in (
+            ("buy_area", [{"minimum": 90, "maximum": 70}]),
+            ("rent_area", []),
+            ("buy_prices", [1.5]),
+            ("deposits", [1, 1]),
+            ("rents", [0]),
+        ):
+            with self.subTest(field=label):
+                invalid = {**result, "options": {**result["options"], label: bad_value}}
+                self.assertEqual(self.client.put(path, headers=first, json=invalid).status_code, 422)
+        self.assertEqual(self.client.get(path, headers=first).json(), result)
+        self.assertEqual(self.client.put(path, headers=first, json=result).json()["revision"], 2)
+
     def test_management_cookie_origin_and_public_api_isolation(self):
         login = "/api/superadmin/login"
         self.assertEqual(self.client.post(login, json=self.credentials()).status_code, 404)

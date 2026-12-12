@@ -1,5 +1,5 @@
 import { requestJson } from "./http";
-import type { OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session } from "./types";
+import type { OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session, TelegramFilterSettings } from "./types";
 export { ApiError } from "./http";
 
 const TOKEN_KEY = "amlak_token";
@@ -73,6 +73,17 @@ export async function currentSession() {
 
 export async function listAgents() {
   return request<Agent[]>("/admin/agents");
+}
+
+export function getTelegramFilters(signal: AbortSignal) {
+  return request<TelegramFilterSettings>("/admin/telegram-filters", { signal });
+}
+
+export function saveTelegramFilters(settings: TelegramFilterSettings) {
+  return request<TelegramFilterSettings>("/admin/telegram-filters", {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
 }
 
 export function getDescriptionTemplate(signal: AbortSignal) {

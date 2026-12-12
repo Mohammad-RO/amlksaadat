@@ -34,6 +34,21 @@ export type DivarColleague = {
   phone: string;
 };
 
+export type TelegramAreaRange = { minimum: number; maximum: number };
+
+export type TelegramFilterOptions = {
+  buy_area: TelegramAreaRange[];
+  rent_area: TelegramAreaRange[];
+  buy_prices: number[];
+  deposits: number[];
+  rents: number[];
+};
+
+export type TelegramFilterSettings = {
+  options: TelegramFilterOptions;
+  revision: number;
+};
+
 export type DescriptionTemplateSettings = {
   llm_enabled: boolean;
   system_prompt: string;

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 PhoneInput = Annotated[str, Field(min_length=1, max_length=32)]
@@ -122,6 +122,50 @@ class DescriptionTemplateSettings(BaseModel):
 class DescriptionTemplateUpdate(BaseModel):
     llm_enabled: bool | None = None
     system_prompt: str | None = None
+
+
+MAX_TELEGRAM_FILTER_OPTIONS = 50
+AreaValue = Annotated[int, Field(strict=True, gt=0, le=1_000_000)]
+TomanValue = Annotated[int, Field(strict=True, gt=0, le=1_000_000_000_000_000)]
+
+
+class TelegramAreaRange(BaseModel):
+    minimum: AreaValue
+    maximum: AreaValue
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.minimum >= self.maximum:
+            raise ValueError("حداقل متراژ باید از حداکثر کمتر باشد.")
+        return self
+
+
+class TelegramFilterOptions(BaseModel):
+    buy_area: list[TelegramAreaRange] = Field(min_length=1, max_length=MAX_TELEGRAM_FILTER_OPTIONS)
+    rent_area: list[TelegramAreaRange] = Field(min_length=1, max_length=MAX_TELEGRAM_FILTER_OPTIONS)
+    buy_prices: list[TomanValue] = Field(min_length=1, max_length=MAX_TELEGRAM_FILTER_OPTIONS)
+    deposits: list[TomanValue] = Field(min_length=1, max_length=MAX_TELEGRAM_FILTER_OPTIONS)
+    rents: list[TomanValue] = Field(min_length=1, max_length=MAX_TELEGRAM_FILTER_OPTIONS)
+
+    @field_validator("buy_area", "rent_area")
+    @classmethod
+    def order_area_ranges(cls, ranges: list[TelegramAreaRange]) -> list[TelegramAreaRange]:
+        ordered = sorted(ranges, key=lambda span: (span.minimum, span.maximum))
+        if len({(span.minimum, span.maximum) for span in ordered}) != len(ordered):
+            raise ValueError("بازهٔ متراژ تکراری است.")
+        return ordered
+
+    @field_validator("buy_prices", "deposits", "rents")
+    @classmethod
+    def order_money_limits(cls, amounts: list[int]) -> list[int]:
+        if len(set(amounts)) != len(amounts):
+            raise ValueError("سقف مبلغ تکراری است.")
+        return sorted(amounts)
+
+
+class TelegramFilterSettings(BaseModel):
+    options: TelegramFilterOptions
+    revision: int = Field(strict=True, ge=0, le=2_147_483_647)
 
 
 class ListingCreate(BaseModel):
