@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import timezone
 from hashlib import sha256
 
@@ -27,30 +28,49 @@ def _receipt(record: TelegramAudienceMessage, admin: str, user: int, bot_id: int
     return TelegramAudienceMessageOut(status=record.status, detail=record.detail)
 
 
-async def _deliver(encrypted_token: str, bot_id: int, chat_id: int, text: str) -> TelegramAudienceMessageOut:
-    attempted = False
+class BotIdentityMismatch(Exception):
+    pass
+
+
+@asynccontextmanager
+async def open_office_bot(encrypted_token: str, bot_id: int):
+    token = token_cipher().decrypt(encrypted_token.encode()).decode()
+    async with Bot(token, request=telegram_request(read_timeout=15, connect_timeout=8)) as bot:
+        if bot.id != bot_id:
+            raise BotIdentityMismatch
+        yield bot
+
+
+async def deliver_text(bot: Bot, chat_id: int, text: str) -> TelegramAudienceMessageOut:
     try:
-        token = token_cipher().decrypt(encrypted_token.encode()).decode()
-        async with Bot(token, request=telegram_request(read_timeout=15, connect_timeout=8)) as bot:
-            if bot.id != bot_id:
-                return TelegramAudienceMessageOut(status="failed", detail="هویت ربات دفتر تأیید نشد.")
-            attempted = True
-            await bot.send_message(chat_id=chat_id, text=text, disable_web_page_preview=True)
-    except (InvalidToken, InvalidEncryptedToken, ValueError, OSError):
-        return TelegramAudienceMessageOut(status="failed", detail="ارتباط ربات دفتر با تلگرام نیاز به بررسی دارد.")
+        await bot.send_message(chat_id=chat_id, text=text, disable_web_page_preview=True)
     except Forbidden:
         return TelegramAudienceMessageOut(status="failed", detail="ربات به این گفت‌وگو دسترسی ندارد. ممکن است کاربر آن را مسدود کرده باشد.")
     except BadRequest:
         return TelegramAudienceMessageOut(status="failed", detail="تلگرام پیام یا گفت‌وگوی گیرنده را نپذیرفت.")
-    except RetryAfter:
-        return TelegramAudienceMessageOut(status="failed", detail="تلگرام موقتاً ارسال را محدود کرده است. کمی بعد دوباره تلاش کنید.")
+    except (RetryAfter, InvalidToken):
+        raise
     except NetworkError:
-        if attempted:
-            return TelegramAudienceMessageOut(status="unknown", detail=UNKNOWN)
-        return TelegramAudienceMessageOut(status="failed", detail="ارتباط با تلگرام برقرار نشد.")
+        return TelegramAudienceMessageOut(status="unknown", detail=UNKNOWN)
     except TelegramError:
         return TelegramAudienceMessageOut(status="failed", detail="تلگرام ارسال پیام را تأیید نکرد.")
     return TelegramAudienceMessageOut(status="sent")
+
+
+async def _deliver(encrypted_token: str, bot_id: int, chat_id: int, text: str) -> TelegramAudienceMessageOut:
+    try:
+        async with open_office_bot(encrypted_token, bot_id) as bot:
+            return await deliver_text(bot, chat_id, text)
+    except BotIdentityMismatch:
+        return TelegramAudienceMessageOut(status="failed", detail="هویت ربات دفتر تأیید نشد.")
+    except (InvalidToken, InvalidEncryptedToken, ValueError, OSError):
+        return TelegramAudienceMessageOut(status="failed", detail="ارتباط ربات دفتر با تلگرام نیاز به بررسی دارد.")
+    except RetryAfter:
+        return TelegramAudienceMessageOut(status="failed", detail="تلگرام موقتاً ارسال را محدود کرده است. کمی بعد دوباره تلاش کنید.")
+    except NetworkError:
+        return TelegramAudienceMessageOut(status="failed", detail="ارتباط با تلگرام برقرار نشد.")
+    except TelegramError:
+        return TelegramAudienceMessageOut(status="failed", detail="تلگرام ارسال پیام را تأیید نکرد.")
 
 
 async def send_audience_message(

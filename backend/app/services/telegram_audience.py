@@ -38,6 +38,12 @@ def track_audience_member(office: int, bot_id: int, user: User, chat: Chat) -> N
         ))
 
 
+def confirmed_audience(office: int, bot_id: int | None):
+    return select(TelegramAudienceMember).where(
+        TelegramAudienceMember.office_id == office, TelegramAudienceMember.bot_id == bot_id,
+    )
+
+
 def _audience(office: int, bot_id: int | None):
     member = TelegramAudienceMember
     verified = select(
@@ -72,11 +78,14 @@ def list_audience(db: Session, office: int, page: int, page_size: int) -> Telegr
         OfficeTelegramBot.bot_id, OfficeTelegramBot.username, OfficeTelegramBot.enabled,
     ).filter_by(office_id=office)).one_or_none()
     audience = _audience(office, config.bot_id if config else None)
-    total = db.scalar(select(func.count()).select_from(audience)) or 0
+    total, reachable = db.execute(select(
+        func.count(), func.count().filter(audience.c.verified_for_bot),
+    ).select_from(audience)).one()
     page = min(page, max(1, (total + page_size - 1) // page_size))
     rows = db.execute(_ordered_audience(audience).offset((page - 1) * page_size).limit(page_size))
     return TelegramAudiencePage(
         total=total,
+        reachable_total=reachable,
         page=page,
         page_size=page_size,
         bot_id=str(config.bot_id) if config else None,

@@ -1,6 +1,8 @@
 import asyncio
 import unittest
+from contextlib import asynccontextmanager
 from io import BytesIO
+from time import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -12,14 +14,19 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from telegram import Chat, User
-from telegram.error import Forbidden, TimedOut
+from telegram.error import Forbidden, RetryAfter, TimedOut
 
 from app.bot.handlers import register_handlers
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app
-from app.models import BuyerSession, Office, OfficeAdminAccess, OfficeTelegramBot, TelegramAudienceMember, utcnow
+from app.models import (
+    BuyerSession, Office, OfficeAdminAccess, OfficeTelegramBot, TelegramAudienceMember, TelegramBroadcast,
+    TelegramBroadcastRecipient, utcnow,
+)
+from app.schemas import TelegramAudienceMessageOut
 from app.security import create_token
+from app.services import telegram_broadcasts
 
 
 class TelegramAudienceTest(unittest.TestCase):
@@ -66,6 +73,95 @@ class TelegramAudienceTest(unittest.TestCase):
     def headers(self, office, role="admin"):
         token = create_token(str(office), role, role, verified_phone=f"0912000000{office}")
         return {"Authorization": f"Bearer {token}"}
+
+    def broadcast(self, count, *, request_id=None, office=1):
+        return self.client.post(f"{self.path}/broadcasts", headers=self.headers(office), json={
+            "request_id": request_id or str(uuid4()), "bot_id": str(100 + office),
+            "text": "آگهی جدید", "recipient_count": count,
+        })
+
+    def add_confirmed_users(self, users):
+        with self.sessions.begin() as db:
+            for user in users:
+                db.add(TelegramAudienceMember(
+                    office_id=1, telegram_user_id=user, bot_id=101, chat_id=user + 100,
+                    full_name=f"Buyer {user}", last_seen_at=utcnow(),
+                ))
+
+    def test_broadcast_snapshots_the_whole_office_and_rejects_duplicate_active_jobs(self):
+        latest = f"{self.path}/broadcasts/latest"
+        self.assertEqual(self.client.get(latest).status_code, 401)
+        self.assertEqual(self.client.get(latest, headers=self.headers(1, "agent")).status_code, 403)
+        self.add_confirmed_users(range(1000, 1030))
+        audience = self.client.get(self.path, headers=self.headers(1)).json()
+        self.assertEqual((audience["total"], audience["reachable_total"], len(audience["users"])), (32, 31, 25))
+        self.assertEqual(self.broadcast(30).status_code, 409)  # The preview count is out of date.
+        self.assertIsNone(self.client.get(latest, headers=self.headers(1)).json())
+
+        request_id = str(uuid4())
+        queued = self.broadcast(31, request_id=request_id)
+        self.assertEqual(queued.status_code, 202)
+        self.assertEqual(queued.json()["status"], "queued")
+        self.assertEqual(self.broadcast(31, request_id=request_id).json(), queued.json())
+        self.assertEqual(self.broadcast(31).status_code, 409)
+        self.assertEqual(self.broadcast(1, request_id=request_id, office=2).status_code, 409)
+        self.assertIsNone(self.client.get(latest, headers=self.headers(2)).json())
+
+        self.add_confirmed_users([3000])
+        with self.sessions() as db:
+            targets = db.query(TelegramBroadcastRecipient).filter_by(broadcast_id=request_id).all()
+            self.assertEqual({row.telegram_user_id for row in targets}, {24, *range(1000, 1030)})
+
+    def test_worker_resumes_remaining_users_and_does_not_repeat_uncertain_deliveries(self):
+        self.add_confirmed_users([26, 27, 28])
+        request_id = self.broadcast(4).json()["id"]
+        clock = time() + 1
+        stop = asyncio.Event()
+        pauses = 0
+
+        async def advance(_stop, seconds):
+            nonlocal clock, pauses
+            clock += seconds + 0.01
+            pauses += 1
+            with self.sessions() as db:
+                if db.get(TelegramBroadcast, request_id).status == "completed" or pauses > 20:
+                    stop.set()
+
+        @asynccontextmanager
+        async def open_bot(encrypted_token, bot_id):
+            self.assertEqual((encrypted_token, bot_id), ("encrypted-1", 101))
+            yield "mock-bot"
+
+        with (
+            patch.object(telegram_broadcasts, "SessionLocal", self.sessions),
+            patch.object(telegram_broadcasts, "time", side_effect=lambda: clock),
+            patch.object(telegram_broadcasts, "_pause", new=advance),
+            patch.object(telegram_broadcasts, "open_office_bot", new=open_bot),
+            patch.object(telegram_broadcasts, "deliver_text", new_callable=AsyncMock) as send,
+        ):
+            interrupted = telegram_broadcasts._claim_delivery()
+            self.assertEqual(interrupted.telegram_user_id, 24)
+            self.assertIsNone(telegram_broadcasts._claim_delivery())
+            clock += telegram_broadcasts.CLAIM_SECONDS + 1
+            send.side_effect = [
+                RetryAfter(1), TelegramAudienceMessageOut(status="sent"),
+                TelegramAudienceMessageOut(status="failed"), TelegramAudienceMessageOut(status="unknown"),
+            ]
+            asyncio.run(telegram_broadcasts.run_broadcasts(stop))
+            self.assertEqual([call.args[1] for call in send.await_args_list], [126, 126, 127, 128])
+            telegram_broadcasts._record_result(interrupted, "sent")
+
+            next_job = self.broadcast(4).json()["id"]
+            with self.sessions.begin() as db:
+                db.get(OfficeTelegramBot, 1).enabled = False
+            self.assertIsNone(telegram_broadcasts._claim_delivery())
+            with self.sessions() as db:
+                self.assertEqual(db.get(TelegramBroadcast, next_job).status, "stopped")
+
+        with self.sessions() as db:
+            job = db.get(TelegramBroadcast, request_id)
+            self.assertEqual((job.status, job.sent, job.failed, job.unknown), ("completed", 1, 1, 2))
+            self.assertEqual(job.message_text, "")
 
     def test_list_and_excel_are_office_scoped_and_export_telegram_text_safely(self):
         self.assertEqual(self.client.get(self.path).status_code, 401)

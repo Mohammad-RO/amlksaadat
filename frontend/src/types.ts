@@ -59,6 +59,7 @@ export type TelegramAudienceUser = {
 
 export type TelegramAudiencePage = {
   total: number;
+  reachable_total: number;
   page: number;
   page_size: number;
   bot_id: string | null;
@@ -69,6 +70,16 @@ export type TelegramAudiencePage = {
 
 export type TelegramAudienceMessageResult = {
   status: "sending" | "sent" | "failed" | "unknown";
+  detail: string | null;
+};
+
+export type TelegramBroadcast = {
+  id: string;
+  status: "queued" | "running" | "completed" | "stopped";
+  total: number;
+  sent: number;
+  failed: number;
+  unknown: number;
   detail: string | null;
 };
 

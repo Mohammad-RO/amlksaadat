@@ -1,7 +1,7 @@
 import { requestBlob, requestJson } from "./http";
 import type {
   OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing,
-  Role, Session, TelegramAudienceMessageResult, TelegramAudiencePage, TelegramFilterSettings,
+  Role, Session, TelegramAudienceMessageResult, TelegramAudiencePage, TelegramBroadcast, TelegramFilterSettings,
 } from "./types";
 export { ApiError } from "./http";
 
@@ -105,6 +105,17 @@ export function sendTelegramUserMessage(userId: string, botId: string, requestId
   return request<TelegramAudienceMessageResult>(`/admin/telegram-users/${encodeURIComponent(userId)}/messages`, {
     method: "POST",
     body: JSON.stringify({ bot_id: botId, request_id: requestId, text }),
+  });
+}
+
+export function getLatestTelegramBroadcast(signal: AbortSignal) {
+  return request<TelegramBroadcast | null>("/admin/telegram-users/broadcasts/latest", { signal });
+}
+
+export function sendTelegramBroadcast(botId: string, requestId: string, text: string, recipientCount: number) {
+  return request<TelegramBroadcast>("/admin/telegram-users/broadcasts", {
+    method: "POST",
+    body: JSON.stringify({ bot_id: botId, request_id: requestId, text, recipient_count: recipientCount }),
   });
 }
 

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -89,6 +89,42 @@ class TelegramAudienceMessage(Base):
     status: Mapped[str] = mapped_column(String(12), nullable=False)
     detail: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TelegramBroadcast(Base):
+    __tablename__ = "telegram_broadcasts"
+    __table_args__ = (
+        Index(
+            "uq_telegram_broadcast_active_office", "office_id", unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+        Index("ix_telegram_broadcast_ready", "status", "available_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), index=True)
+    bot_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    admin_access_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    message_text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text)
+    total: Mapped[int] = mapped_column(Integer, nullable=False)
+    sent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unknown: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    available_at: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TelegramBroadcastRecipient(Base):
+    __tablename__ = "telegram_broadcast_recipients"
+    __table_args__ = (Index("ix_telegram_broadcast_recipient_status", "broadcast_id", "status", "telegram_user_id"),)
+
+    broadcast_id: Mapped[str] = mapped_column(ForeignKey("telegram_broadcasts.id", ondelete="CASCADE"), primary_key=True)
+    telegram_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
 
 
 class TelegramPhotoCache(Base):

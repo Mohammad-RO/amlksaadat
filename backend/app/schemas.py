@@ -181,6 +181,7 @@ class TelegramAudienceUser(BaseModel):
 
 class TelegramAudiencePage(BaseModel):
     total: int
+    reachable_total: int
     page: int
     page_size: int
     bot_id: str | None
@@ -208,6 +209,22 @@ class TelegramAudienceMessageIn(BaseModel):
 class TelegramAudienceMessageOut(BaseModel):
     status: Literal["sending", "sent", "failed", "unknown"]
     detail: str | None = None
+
+
+class TelegramBroadcastIn(TelegramAudienceMessageIn):
+    recipient_count: int = Field(strict=True, gt=0)
+
+
+class TelegramBroadcastOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    status: Literal["queued", "running", "completed", "stopped"]
+    total: int
+    sent: int
+    failed: int
+    unknown: int
+    detail: str | None
 
 
 class ListingCreate(BaseModel):

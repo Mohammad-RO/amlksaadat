@@ -15,6 +15,7 @@ from app.errors import AppError
 from app.models import OfficeTelegramBot
 from app.routers import admin, auth, listings, telegram_audience
 from app.schemas import HealthOut
+from app.services.telegram_broadcasts import run_broadcasts
 from fastapi.responses import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -27,12 +28,13 @@ async def lifespan(app: FastAPI):
     init_db()
     stop_event = asyncio.Event()
     bot_task = asyncio.create_task(run_bot(stop_event))
+    broadcast_task = asyncio.create_task(run_broadcasts(stop_event))
     try:
         yield
     finally:
         stop_event.set()
         try:
-            await asyncio.wait_for(bot_task, timeout=30)
+            await asyncio.wait_for(asyncio.gather(bot_task, broadcast_task), timeout=30)
         except asyncio.TimeoutError:
             logger.warning("telegram bots did not stop in time")
 

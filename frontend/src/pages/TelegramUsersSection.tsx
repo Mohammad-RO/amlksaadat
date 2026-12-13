@@ -1,11 +1,21 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, exportTelegramUsers, getTelegramUsers, sendTelegramUserMessage } from "../api";
-import type { TelegramAudienceMessageResult, TelegramAudiencePage, TelegramAudienceUser } from "../types";
+import {
+  ApiError, exportTelegramUsers, getLatestTelegramBroadcast, getTelegramUsers, sendTelegramBroadcast, sendTelegramUserMessage,
+} from "../api";
+import type { TelegramAudienceMessageResult, TelegramAudiencePage, TelegramAudienceUser, TelegramBroadcast } from "../types";
 
 const number = new Intl.NumberFormat("fa-IR");
 const MAX_MESSAGE_LENGTH = 4096;
 const primaryButton = "rounded-full bg-pine px-4 py-2 text-sm text-white hover:bg-pine-dark disabled:opacity-50";
 const secondaryButton = "rounded-full border border-panel-line px-4 py-2 text-sm text-pine hover:bg-panel-tint disabled:opacity-50";
+
+type MessageTarget =
+  | { kind: "direct"; user: TelegramAudienceUser }
+  | { kind: "broadcast"; count: number; excluded: number };
+
+function broadcastActive(job: TelegramBroadcast | null) {
+  return job?.status === "queued" || job?.status === "running";
+}
 
 function messageRequestId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -16,11 +26,12 @@ function messageRequestId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
-function TelegramMessageDialog({ user, botId, botUsername, close }: {
-  user: TelegramAudienceUser;
+function TelegramMessageDialog({ target, botId, botUsername, close, onQueued }: {
+  target: MessageTarget;
   botId: string;
   botUsername: string | null;
   close: () => void;
+  onQueued: (job: TelegramBroadcast) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -54,7 +65,11 @@ function TelegramMessageDialog({ user, botId, botUsername, close }: {
     setSending(true);
     setError("");
     try {
-      setReceipt(await sendTelegramUserMessage(user.telegram_user_id, botId, requestId, textToSend));
+      if (target.kind === "broadcast") {
+        onQueued(await sendTelegramBroadcast(botId, requestId, textToSend, target.count));
+      } else {
+        setReceipt(await sendTelegramUserMessage(target.user.telegram_user_id, botId, requestId, textToSend));
+      }
       setConnectionLost(false);
     } catch (err) {
       const uncertain = !(err instanceof ApiError) || err.status >= 500;
@@ -91,12 +106,21 @@ function TelegramMessageDialog({ user, botId, botUsername, close }: {
       <form onSubmit={submit} className="space-y-4">
         <div>
           <h3 ref={headingRef} id="telegram-message-title" tabIndex={-1} className="text-lg font-semibold text-pine">
-            {requestId ? "پیش‌نمایش پیام" : "ارسال پیام"}
+            {target.kind === "broadcast"
+              ? requestId ? "پیش‌نمایش پیام گروهی" : "ارسال پیام گروهی"
+              : requestId ? "پیش‌نمایش پیام" : "ارسال پیام"}
           </h3>
           <p className="mt-1 break-words text-sm text-ink/70">
-            گیرنده <strong>{user.full_name || <bdi dir="ltr">{user.telegram_user_id}</bdi>}</strong>
+            {target.kind === "broadcast"
+              ? <>گیرندگان <strong>{number.format(target.count)} کاربر</strong></>
+              : <>گیرنده <strong>{target.user.full_name || <bdi dir="ltr">{target.user.telegram_user_id}</bdi>}</strong></>}
             {botUsername && <> از طریق ربات <bdi dir="ltr">@{botUsername}</bdi></>}
           </p>
+          {target.kind === "broadcast" && target.excluded > 0 && (
+            <p className="mt-1 text-sm text-ink/70">
+              {number.format(target.excluded)} کاربر تا اولین تعامل با ربات فعلی، در فهرست ارسال قرار نمی‌گیرند.
+            </p>
+          )}
         </div>
         {requestId ? (
           <p dir="auto" className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-panel-tint p-4 text-sm leading-7">{textToSend}</p>
@@ -129,6 +153,29 @@ function TelegramMessageDialog({ user, botId, botUsername, close }: {
   );
 }
 
+function BroadcastProgress({ job }: { job: TelegramBroadcast }) {
+  const completed = job.sent + job.failed + job.unknown;
+  const label = {
+    queued: "در صف ارسال", running: "در حال ارسال", completed: "ارسال پایان یافت", stopped: "ارسال متوقف شد",
+  }[job.status];
+  return (
+    <div role="status" className="space-y-2 rounded-2xl bg-panel-tint px-4 py-3 text-sm text-ink/80">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium text-pine">آخرین پیام گروهی · {label}</p>
+        <span>{number.format(completed)} از {number.format(job.total)} بررسی شد</span>
+      </div>
+      <progress className="block h-2 w-full accent-pine" value={completed} max={job.total} aria-label="پیشرفت ارسال پیام گروهی" />
+      <p className="flex flex-wrap gap-x-4 gap-y-1">
+        <span>{number.format(job.sent)} ارسال موفق</span>
+        <span>{number.format(job.failed)} ناموفق</span>
+        <span>{number.format(job.unknown)} نامشخص</span>
+        {completed < job.total && <span>{number.format(job.total - completed)} {job.status === "stopped" ? "ارسال‌نشده" : "باقی‌مانده"}</span>}
+      </p>
+      {job.detail && <p className="text-ink/70">{job.detail}</p>}
+    </div>
+  );
+}
+
 export function TelegramUsersSection() {
   const [data, setData] = useState<TelegramAudiencePage | null>(null);
   const [query, setQuery] = useState({ page: 1, generation: 0 });
@@ -136,7 +183,11 @@ export function TelegramUsersSection() {
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [exportError, setExportError] = useState("");
-  const [selected, setSelected] = useState<TelegramAudienceUser | null>(null);
+  const [selected, setSelected] = useState<MessageTarget | null>(null);
+  const [broadcast, setBroadcast] = useState<TelegramBroadcast | null>(null);
+  const [broadcastError, setBroadcastError] = useState("");
+  const [broadcastLoaded, setBroadcastLoaded] = useState(false);
+  const [broadcastRefresh, setBroadcastRefresh] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -154,6 +205,31 @@ export function TelegramUsersSection() {
       });
     return () => controller.abort();
   }, [query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function refresh() {
+      let delay = 7000;
+      try {
+        const job = await getLatestTelegramBroadcast(controller.signal);
+        if (controller.signal.aborted) return;
+        setBroadcast(job);
+        setBroadcastError("");
+        setBroadcastLoaded(true);
+        if (broadcastActive(job)) delay = 1800;
+      } catch {
+        if (!controller.signal.aborted) setBroadcastError("خواندن وضعیت ارسال گروهی انجام نشد.");
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, delay);
+      }
+    }
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [broadcastRefresh]);
 
   function load(page: number) {
     setLoading(true);
@@ -194,12 +270,24 @@ export function TelegramUsersSection() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={secondaryButton} onClick={() => load(data?.page ?? 1)} disabled={loading}>تازه‌سازی</button>
-          <button type="button" className={primaryButton} onClick={download} disabled={!data || loading || Boolean(loadError) || exporting}>
+          <button type="button" className={secondaryButton} onClick={download} disabled={!data || loading || Boolean(loadError) || exporting}>
             {exporting ? "در حال آماده‌سازی…" : "خروجی اکسل"}
+          </button>
+          <button type="button" className={primaryButton}
+            disabled={!data?.bot_enabled || !data.reachable_total || loading || Boolean(loadError)
+              || !broadcastLoaded || Boolean(broadcastError) || broadcastActive(broadcast)}
+            onClick={() => {
+              if (data) setSelected({
+                kind: "broadcast", count: data.reachable_total, excluded: Math.max(0, data.total - data.reachable_total),
+              });
+            }}>
+            ارسال پیام گروهی
           </button>
         </div>
       </header>
       {exportError && <p className="text-sm text-danger" role="alert">{exportError}</p>}
+      {broadcastError && <p className="text-sm text-danger" role="alert">{broadcastError}</p>}
+      {broadcast && <BroadcastProgress job={broadcast} />}
       {loading ? <p role="status" className="text-sm text-ink/70">در حال خواندن فهرست کاربران…</p> : loadError ? (
         <p role="alert" className="text-sm text-danger">{loadError}</p>
       ) : data && (
@@ -222,7 +310,7 @@ export function TelegramUsersSection() {
                       <td className="whitespace-nowrap px-4 py-3">{user.last_seen || "—"}</td>
                       <td className="whitespace-nowrap px-4 py-3">
                         {user.verified_for_bot ? (
-                          <button type="button" className={secondaryButton} onClick={() => setSelected(user)} disabled={!data.bot_enabled}
+                          <button type="button" className={secondaryButton} onClick={() => setSelected({ kind: "direct", user })} disabled={!data.bot_enabled}
                             aria-label={`پیام به ${user.full_name || user.telegram_user_id}`}>
                             ارسال پیام
                           </button>
@@ -244,7 +332,13 @@ export function TelegramUsersSection() {
         </>
       )}
       {selected && data?.bot_id && (
-        <TelegramMessageDialog user={selected} botId={data.bot_id} botUsername={data.bot_username} close={() => setSelected(null)} />
+        <TelegramMessageDialog target={selected} botId={data.bot_id} botUsername={data.bot_username}
+          close={() => setSelected(null)}
+          onQueued={(job) => {
+            setBroadcast(job);
+            setBroadcastRefresh((value) => value + 1);
+            setSelected(null);
+          }} />
       )}
     </section>
   );
