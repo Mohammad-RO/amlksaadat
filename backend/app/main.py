@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db, init_db
 from app.errors import AppError
 from app.models import OfficeTelegramBot
-from app.routers import admin, auth, listings
+from app.routers import admin, auth, listings, telegram_audience
 from app.schemas import HealthOut
 from fastapi.responses import JSONResponse
 
@@ -63,4 +63,5 @@ def health(db: Session = Depends(get_db)) -> HealthOut:
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(telegram_audience.router, prefix="/api")
 app.include_router(listings.router, prefix="/api")

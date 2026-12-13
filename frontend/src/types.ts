@@ -49,6 +49,29 @@ export type TelegramFilterSettings = {
   revision: number;
 };
 
+export type TelegramAudienceUser = {
+  telegram_user_id: string;
+  full_name: string | null;
+  username: string | null;
+  last_seen: string | null;
+  verified_for_bot: boolean;
+};
+
+export type TelegramAudiencePage = {
+  total: number;
+  page: number;
+  page_size: number;
+  bot_id: string | null;
+  bot_username: string | null;
+  bot_enabled: boolean;
+  users: TelegramAudienceUser[];
+};
+
+export type TelegramAudienceMessageResult = {
+  status: "sending" | "sent" | "failed" | "unknown";
+  detail: string | null;
+};
+
 export type DescriptionTemplateSettings = {
   llm_enabled: boolean;
   system_prompt: string;

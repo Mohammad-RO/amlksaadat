@@ -1,7 +1,8 @@
+import asyncio
 import logging
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, TypeHandler, filters
 
 from app.bot.photos import listing_photo_references, send_listing_photos
 from app.database import SessionLocal, write_transaction
@@ -9,6 +10,7 @@ from app.models import BuyerSession, Listing
 from app.services.archive import telegram_text_chunks
 from app.services.llm import listing_details, listing_preview
 from app.services.matching import match_listings
+from app.services.telegram_audience import track_audience_member
 from app.services.telegram_filters import ANY, NO_RENT, default_filter_options, filter_choices, get_filter_settings
 from app.utils import to_english_digits
 
@@ -505,9 +507,18 @@ async def _log_handler_error(_update: object, context: ContextTypes.DEFAULT_TYPE
     logger.warning("Telegram handler failed for office %s (%s)", context.bot_data["office_id"], type(context.error).__name__)
 
 
+async def _track_private_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat, user = update.effective_chat, update.effective_user
+    if chat is None or chat.type != "private" or user is None or user.is_bot:
+        return
+    office = context.bot_data["office_id"]
+    await asyncio.to_thread(track_audience_member, office, context.bot.id, user, chat)
+
+
 def register_handlers(application: Application, office_id: int) -> None:
     application.bot_data["office_id"] = office_id
     application.add_error_handler(_log_handler_error)
+    application.add_handler(TypeHandler(Update, _track_private_user), group=-1)
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("continue", continue_search))
     application.add_handler(CallbackQueryHandler(on_callback))

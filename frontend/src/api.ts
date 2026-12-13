@@ -1,5 +1,8 @@
-import { requestJson } from "./http";
-import type { OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing, Role, Session, TelegramFilterSettings } from "./types";
+import { requestBlob, requestJson } from "./http";
+import type {
+  OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing,
+  Role, Session, TelegramAudienceMessageResult, TelegramAudiencePage, TelegramFilterSettings,
+} from "./types";
 export { ApiError } from "./http";
 
 const TOKEN_KEY = "amlak_token";
@@ -17,11 +20,15 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
-function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
+function sessionHeaders(initialHeaders?: HeadersInit) {
+  const headers = new Headers(initialHeaders);
   const current = token();
   if (current) headers.set("Authorization", `Bearer ${current}`);
-  return requestJson<T>(`/api${path}`, { ...options, headers });
+  return headers;
+}
+
+function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return requestJson<T>(`/api${path}`, { ...options, headers: sessionHeaders(options.headers) });
 }
 
 export function sendLoginOtp(role: "agent" | "admin", phone: string) {
@@ -83,6 +90,21 @@ export function saveTelegramFilters(settings: TelegramFilterSettings) {
   return request<TelegramFilterSettings>("/admin/telegram-filters", {
     method: "PUT",
     body: JSON.stringify(settings),
+  });
+}
+
+export function getTelegramUsers(page: number, signal: AbortSignal) {
+  return request<TelegramAudiencePage>(`/admin/telegram-users?page=${page}`, { signal });
+}
+
+export function exportTelegramUsers() {
+  return requestBlob("/api/admin/telegram-users/export", { headers: sessionHeaders() });
+}
+
+export function sendTelegramUserMessage(userId: string, botId: string, requestId: string, text: string) {
+  return request<TelegramAudienceMessageResult>(`/admin/telegram-users/${encodeURIComponent(userId)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ bot_id: botId, request_id: requestId, text }),
   });
 }
 

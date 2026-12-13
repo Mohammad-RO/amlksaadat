@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 PhoneInput = Annotated[str, Field(min_length=1, max_length=32)]
@@ -166,6 +166,48 @@ class TelegramFilterOptions(BaseModel):
 class TelegramFilterSettings(BaseModel):
     options: TelegramFilterOptions
     revision: int = Field(strict=True, ge=0, le=2_147_483_647)
+
+
+TelegramIdentifier = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,15}$")]
+
+
+class TelegramAudienceUser(BaseModel):
+    telegram_user_id: str
+    full_name: str | None
+    username: str | None
+    last_seen: str | None
+    verified_for_bot: bool
+
+
+class TelegramAudiencePage(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    bot_id: str | None
+    bot_username: str | None
+    bot_enabled: bool
+    users: list[TelegramAudienceUser]
+
+
+class TelegramAudienceMessageIn(BaseModel):
+    request_id: UUID4
+    bot_id: TelegramIdentifier
+    text: str = Field(max_length=4096)
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("متن پیام را وارد کنید.")
+        if len(text.encode("utf-16-le")) // 2 > 4096:
+            raise ValueError("متن پیام طولانی است.")
+        return text
+
+
+class TelegramAudienceMessageOut(BaseModel):
+    status: Literal["sending", "sent", "failed", "unknown"]
+    detail: str | None = None
 
 
 class ListingCreate(BaseModel):
