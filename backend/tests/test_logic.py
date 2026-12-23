@@ -237,6 +237,40 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(rent_details.count("ودیعه:"), 1)
         self.assertEqual(rent_details.count("اجاره ماهانه:"), 1)
 
+    def test_divar_category_field(self):
+        cases = {
+            "apartment-sell": ("residential", "sell"),
+            "apartment-rent": ("residential", "rent"),
+            "house-villa-sell": ("residential", "sell"),
+            "house-villa-rent": ("residential", "rent"),
+            "plot-old": ("residential", "sell"),
+            "office-sell": ("commercial", "sell"),
+            "office-rent": ("commercial", "rent"),
+            "shop-sell": ("commercial", "sell"),
+            "shop-rent": ("commercial", "rent"),
+            "industry-agriculture-business-sell": ("commercial", "sell"),
+            "industry-agriculture-business-rent": ("commercial", "rent"),
+            "temporary-rent": ("", ""),
+            "car-sell": ("", ""),
+        }
+        for slug, expected in cases.items():
+            with self.subTest(category=slug):
+                self.assertEqual(taxonomy_from_payload({"category": slug}), expected)
+
+    def test_divar_category_field_priority_and_legacy_fallback(self):
+        self.assertEqual(
+            taxonomy_from_payload({"category": " OFFICE_RENT ", "webengage": {"cat_2": "residential-sell"}}),
+            ("commercial", "rent"),
+        )
+        self.assertEqual(
+            taxonomy_from_payload({"category": "real-estate", "webengage": {"cat_2": "residential-rent"}}),
+            ("residential", "rent"),
+        )
+        self.assertEqual(
+            taxonomy_from_payload({"category": {}, "webengage": {}, "analytics": {"cat2": "commercial-sell"}}),
+            ("commercial", "sell"),
+        )
+
     def test_divar_category(self):
         self.assertEqual(category_from_payload({"webengage": {"cat_2": "residential-sell"}}), "residential")
         self.assertEqual(category_from_payload({"analytics": {"cat2": "commercial-sell"}}), "commercial")
@@ -275,7 +309,7 @@ class LogicTests(unittest.TestCase):
         self.assertFalse(rent_post.rent_convertible)
         self.assertIsNone(rent_post.price)
         slider_payload = {
-            "webengage": {"cat_2": "residential-rent", "credit": 1_000_000_000, "rent": 180_000_000},
+            "category": "apartment-rent",
             "sections": [
                 {
                     "widgets": [
@@ -302,6 +336,7 @@ class LogicTests(unittest.TestCase):
             ],
         }
         slider_post = parse_divar_post(slider_payload)
+        self.assertEqual((slider_post.category, slider_post.deal_type), ("residential", "rent"))
         self.assertTrue(slider_post.rent_convertible)
         self.assertEqual(slider_post.deposit_min, 1_000_000_000)
         self.assertEqual(slider_post.deposit_max, 7_000_000_000)

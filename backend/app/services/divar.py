@@ -232,24 +232,39 @@ def category_from_payload(payload: dict) -> str:
     return category
 
 
+_LISTING_TAXONOMY = {
+    "residential-sell": ("residential", "sell"),
+    "apartment-sell": ("residential", "sell"),
+    "house-villa-sell": ("residential", "sell"),
+    "plot-old": ("residential", "sell"),
+    "residential-rent": ("residential", "rent"),
+    "apartment-rent": ("residential", "rent"),
+    "house-villa-rent": ("residential", "rent"),
+    "commercial-sell": ("commercial", "sell"),
+    "office-sell": ("commercial", "sell"),
+    "shop-sell": ("commercial", "sell"),
+    "industry-agriculture-business-sell": ("commercial", "sell"),
+    "commercial-rent": ("commercial", "rent"),
+    "office-rent": ("commercial", "rent"),
+    "shop-rent": ("commercial", "rent"),
+    "industry-agriculture-business-rent": ("commercial", "rent"),
+}
+
+
 def taxonomy_from_payload(payload: dict) -> tuple[str, str]:
-    slugs: list[str] = []
+    slugs = [payload.get("category")]
     webengage = payload.get("webengage")
     if isinstance(webengage, dict):
-        slugs.append(str(webengage.get("cat_2") or ""))
+        slugs.append(webengage.get("cat_2"))
     analytics = payload.get("analytics")
     if isinstance(analytics, dict):
-        slugs.append(str(analytics.get("cat2") or ""))
+        slugs.append(analytics.get("cat2"))
     for slug in slugs:
-        kind = slug.strip().lower().replace("_", "-")
-        if "-" not in kind:
+        if not isinstance(slug, str):
             continue
-        left, right = kind.split("-", 1)
-        if left not in {"residential", "commercial"}:
-            continue
-        if right not in {"sell", "rent"}:
-            continue
-        return left, right
+        taxonomy = _LISTING_TAXONOMY.get(slug.strip().lower().replace("_", "-"))
+        if taxonomy is not None:
+            return taxonomy
     return "", ""
 
 
