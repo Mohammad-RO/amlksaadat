@@ -6,6 +6,7 @@ import { HouseIcon, LogoMark, LogoutIcon, MegaphoneIcon, PencilIcon, UserIcon } 
 import { mobileFormatError, normalizeRegisteredMobile } from "../mobile";
 import { DescriptionTemplateSection } from "./DescriptionTemplateSection";
 import { DivarColleaguesSection } from "./DivarColleaguesSection";
+import { KashanoSection } from "./KashanoSection";
 import { TelegramFiltersSection } from "./TelegramFiltersSection";
 import { TelegramUsersSection } from "./TelegramUsersSection";
 
@@ -13,7 +14,7 @@ const emptyEdit = { id: 0, name: "", phone: "" };
 
 export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeName: string; descriptionTemplateEnabled: boolean }) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"agents" | "divar" | "description" | "telegram" | "telegram-users">("divar");
+  const [tab, setTab] = useState<"agents" | "divar" | "kashano" | "description" | "telegram" | "telegram-users">("divar");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -134,6 +135,14 @@ export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeNa
           <HouseIcon className="h-4 w-4" />
           همکاران پنل دیوار
         </button>
+        <button
+          className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "kashano" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
+          onClick={() => setTab("kashano")}
+          aria-current={selectedTab === "kashano" ? "page" : undefined}
+        >
+          <HouseIcon className="h-4 w-4" />
+          آگهی‌های کاشانو
+        </button>
         {descriptionTemplateEnabled && (
           <button
             className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm ${selectedTab === "description" ? "bg-[#1f8a45] text-white shadow-sm" : "border border-[#d5e6d6] bg-white text-[#1f8a45]"}`}
@@ -173,6 +182,8 @@ export function AdminPage({ officeName, descriptionTemplateEnabled }: { officeNa
 
       {selectedTab === "divar" ? (
         <DivarColleaguesSection />
+      ) : selectedTab === "kashano" ? (
+        <KashanoSection agents={agents} />
       ) : selectedTab === "description" ? (
         <DescriptionTemplateSection />
       ) : selectedTab === "telegram" ? (

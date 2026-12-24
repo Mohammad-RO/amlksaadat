@@ -21,6 +21,10 @@
 
 ورودی عمومی در `http://localhost:5173` و ورود سوپرادمین در `http://127.0.0.1:5174/login` است. مقدار پیش‌فرض `SUPERADMIN_ORIGIN` با آدرس محلی مدیریت هماهنگ است.
 
+### فایلینگ کاشانو
+
+برای اجرای مرورگر مستقل کاشانو، پس از نصب وابستگی‌های `backend/requirements.txt` با همان محیط پایتون، دستور `python -m playwright install chromium --only-shell` را روی سرور اجرا کنید. در لینوکس در صورت نیاز وابستگی‌های سیستم‌عامل را با `python -m playwright install --with-deps chromium --only-shell` نصب کنید. مرورگر بدون پنجره و با نشست جداگانه برای هر بروزرسانی اجرا می‌شود. در تب «آگهی‌های کاشانو» هر دفتر، حساب، تاریخ شمسی و مشاور مسئول را ثبت کنید. فایل کلید رمزنگاری `backend/data/kashano-credential-key` باید همراه داده‌های سامانه به‌صورت محرمانه پشتیبان‌گیری شود.
+
 #### استقرار روی زیردامنه
 
 از پوشهٔ `frontend`، با `npm run build` خروجی عمومی را در `dist` و با `npm run build:management` خروجی مدیریت را در `dist-management` بسازید. `SUPERADMIN_ORIGIN` را برابر مبدأ HTTPS واقعی پنل، برای نمونه `https://superadmin.example.com`، تنظیم کنید.

@@ -1,4 +1,5 @@
 import { requestBlob, requestJson } from "./http";
+import type { KashanoSettings, KashanoStatus } from "./types";
 import type {
   OfficeSelection, Agent, DescriptionTemplateSettings, DivarColleagues, DivarRefresh, DivarSync, Listing,
   Role, Session, TelegramAudienceMessageResult, TelegramAudiencePage, TelegramBroadcast, TelegramFilterSettings,
@@ -146,6 +147,22 @@ export async function updateAgent(id: number, payload: Partial<Pick<Agent, "name
 
 export async function divarColleagues() {
   return request<DivarColleagues>("/admin/divar/colleagues");
+}
+
+export function getKashanoStatus(signal?: AbortSignal) {
+  return request<KashanoStatus>("/admin/kashano", { signal });
+}
+
+export function saveKashanoSettings(settings: KashanoSettings) {
+  return request<KashanoStatus>("/admin/kashano/settings", { method: "PUT", body: JSON.stringify(settings) });
+}
+
+export function startKashanoSync() {
+  return request<KashanoStatus>("/admin/kashano/sync", { method: "POST" });
+}
+
+export function deleteKashanoData() {
+  return request<KashanoStatus>("/admin/kashano/data", { method: "DELETE" });
 }
 
 export async function saveDivarLink(url: string) {

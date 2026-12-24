@@ -62,6 +62,7 @@ def init_db() -> None:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
         Base.metadata.create_all(bind=connection)
         _migrate_office_features(connection)
+        _migrate_listing_sources(connection)
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
@@ -118,6 +119,17 @@ def _migrate_office_features(connection) -> None:
         connection.exec_driver_sql("ALTER TABLE offices ADD COLUMN description_template_enabled BOOLEAN NOT NULL DEFAULT FALSE")
         # Offices created before this permission already had access to the settings.
         connection.exec_driver_sql("UPDATE offices SET description_template_enabled = TRUE")
+
+
+def _migrate_listing_sources(connection) -> None:
+    columns = {column["name"] for column in inspect(connection).get_columns("listings")}
+    for name, ddl in (
+        ("source", "VARCHAR(20) NOT NULL DEFAULT 'divar'"),
+        ("source_code", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("source_date", "DATE"),
+    ):
+        if name not in columns:
+            connection.exec_driver_sql(f"ALTER TABLE listings ADD COLUMN {name} {ddl}")
 
 
 def _migrate_buyer_sessions(connection) -> None:

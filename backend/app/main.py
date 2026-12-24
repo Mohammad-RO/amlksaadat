@@ -13,9 +13,10 @@ from sqlalchemy.orm import Session
 from app.database import get_db, init_db
 from app.errors import AppError
 from app.models import OfficeTelegramBot
-from app.routers import admin, auth, listings, telegram_audience
+from app.routers import admin, auth, kashano, listings, telegram_audience
 from app.schemas import HealthOut
 from app.services.telegram_broadcasts import run_broadcasts
+from app.services.kashano_sync import stop_sync_tasks
 from fastapi.responses import JSONResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         stop_event.set()
+        await stop_sync_tasks()
         try:
             await asyncio.wait_for(asyncio.gather(bot_task, broadcast_task), timeout=30)
         except asyncio.TimeoutError:
@@ -65,5 +67,6 @@ def health(db: Session = Depends(get_db)) -> HealthOut:
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(kashano.router, prefix="/api")
 app.include_router(telegram_audience.router, prefix="/api")
 app.include_router(listings.router, prefix="/api")

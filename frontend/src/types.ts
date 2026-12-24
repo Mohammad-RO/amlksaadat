@@ -145,6 +145,42 @@ export type DivarRefresh = {
   items: DivarColleague[];
 };
 
+export type KashanoSettings = {
+  url: string;
+  username: string;
+  password?: string;
+  start_date: string;
+  consultant_id: number | null;
+};
+
+export type KashanoReport = {
+  added: number;
+  updated: number;
+  unchanged: number;
+  removed: number;
+  skipped: number;
+  failed: number;
+  image_warnings: number;
+  llm_warnings: number;
+  total: number;
+  duration_seconds: number;
+  complete: boolean;
+  errors: string[];
+  skipped_types: string[];
+};
+
+export type KashanoStatus = Omit<KashanoSettings, "password"> & {
+  password_saved: boolean;
+  phase: string;
+  running: boolean;
+  progress: number;
+  total: number;
+  active_count: number;
+  message: string;
+  last_sync_at: string | null;
+  report: KashanoReport | null;
+};
+
 export type Listing = {
   id: number;
   title: string;

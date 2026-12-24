@@ -86,7 +86,7 @@ def apply_consultant_change(listing: Listing, author: str, people: list[tuple[st
 
 def drop_listings_outside(db, tokens: set[str]) -> list[dict]:
     removed: list[dict] = []
-    for row in db.query(Listing).filter_by(office_id=office_id(db)).all():
+    for row in db.query(Listing).filter_by(office_id=office_id(db), source="divar").all():
         if row.divar_token not in tokens:
             removed.append({"title": row.title or "آگهی", "consultant": row.consultant_name or ""})
             db.delete(row)
@@ -352,7 +352,7 @@ class OfficeSync:
     async def _import_resolved(self, post, people: list[tuple[str, str]], url: str, token: str) -> str:
         db = SessionLocal(info={"office_id": self.office_id})
         try:
-            existing = db.query(Listing).filter_by(office_id=self.office_id, divar_token=token).one_or_none()
+            existing = db.query(Listing).filter_by(office_id=self.office_id, source="divar", divar_token=token).one_or_none()
             if existing:
                 old_name = existing.consultant_name
                 consultant_changed = apply_consultant_change(existing, post.author, people)

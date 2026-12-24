@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -220,6 +220,10 @@ class Listing(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"), index=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), default="divar", server_default="divar", nullable=False)
+    source_code: Mapped[str] = mapped_column(String(64), default="", server_default="", nullable=False)
+    source_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Legacy columns contain the source URL and a namespaced external identity for non-Divar listings.
     divar_url: Mapped[str] = mapped_column(String(500), nullable=False)
     divar_token: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(String(300), default="", nullable=False)
@@ -316,6 +320,25 @@ class DivarConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class KashanoConnection(Base):
+    __tablename__ = "kashano_connections"
+
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id", ondelete="CASCADE"), primary_key=True)
+    url: Mapped[str] = mapped_column(String(500), default="https://www.kashano.ir/", nullable=False)
+    username: Mapped[str] = mapped_column(String(11), default="", nullable=False)
+    encrypted_password: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    consultant_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"), nullable=True)
+    sync_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    lease_until: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    phase: Mapped[str] = mapped_column(String(24), default="idle", nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class DivarColleague(Base):

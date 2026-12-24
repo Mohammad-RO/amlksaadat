@@ -295,7 +295,7 @@ async def cancel_divar_sync(db: Session = Depends(get_db)) -> DivarSyncOut:
 async def delete_divar_data(db: Session = Depends(get_db)) -> DivarColleaguesOut:
     if office_sync(office_id(db)).status.running:
         raise HTTPException(status_code=409, detail="اول بروزرسانی را ببندید، بعد اطلاعات را حذف کنید.")
-    db.query(Listing).filter_by(office_id=office_id(db)).delete(synchronize_session=False)
+    db.query(Listing).filter_by(office_id=office_id(db), source="divar").delete(synchronize_session=False)
     db.query(DivarColleague).filter_by(office_id=office_id(db)).delete(synchronize_session=False)
     row = db.get(DivarConnection, office_id(db))
     if row is not None:

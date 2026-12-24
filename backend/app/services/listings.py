@@ -276,7 +276,7 @@ async def register_listing(
     if not token:
         raise AppError("توکن آگهی از انتهای لینک دیوار خوانده نشد.", 400)
 
-    existing = db.query(Listing).filter_by(office_id=agent.office_id, divar_token=token).one_or_none()
+    existing = db.query(Listing).filter_by(office_id=agent.office_id, source="divar", divar_token=token).one_or_none()
     if existing:
         raise AppError(duplicate_message(existing.agent.name, existing.created_at), 409)
 
@@ -324,7 +324,7 @@ async def register_listing(
         db.commit()
     except Exception as exc:
         db.rollback()
-        raced = db.query(Listing).filter_by(office_id=agent.office_id, divar_token=token).one_or_none()
+        raced = db.query(Listing).filter_by(office_id=agent.office_id, source="divar", divar_token=token).one_or_none()
         if raced:
             raise AppError(duplicate_message(raced.agent.name, raced.created_at), 409) from exc
         raise
