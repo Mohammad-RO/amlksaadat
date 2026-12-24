@@ -9,7 +9,7 @@ from telegram import Bot, BotCommand, Update
 from telegram.error import Conflict, InvalidToken, NetworkError
 from telegram.ext import Application
 
-from app.bot.handlers import register_handlers
+from app.bot.handlers import cancel_search_deliveries, register_handlers
 from app.config import DATA_DIR, settings
 from app.database import SessionLocal
 from app.models import OfficeTelegramBot
@@ -138,6 +138,7 @@ async def _poll_office(office_id: int, credential: str, stop_event: asyncio.Even
                     if application.updater is not None and application.updater.running:
                         await application.updater.stop()
                     if application.running:
+                        cancel_search_deliveries(application)
                         await application.stop()
                     await application.shutdown()
                 except Exception as exc:

@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, Update
+from telegram.error import RetryAfter
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, TypeHandler, filters
 
 from app.bot.photos import listing_photo_references, send_listing_photos
@@ -173,6 +174,15 @@ def _preview_listing(text: str) -> str:
     return listing_preview(text)
 
 
+async def _send_listing_message(bot, chat_id: int, text: str, **options) -> None:
+    while True:
+        try:
+            await bot.send_message(chat_id, text, **options)
+            return
+        except RetryAfter as exc:
+            await asyncio.sleep(exc.retry_after + 1)
+
+
 async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_TYPE) -> None:
     office = context.bot_data["office_id"]
     db = SessionLocal()
@@ -196,7 +206,7 @@ async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_T
         db.close()
 
     for chunk in telegram_text_chunks(text):
-        await context.bot.send_message(chat_id, chunk)
+        await _send_listing_message(context.bot, chat_id, chunk)
 
     photos = listing_photo_references(file_ids, urls)
     if not await send_listing_photos(context.bot, office, chat_id, photos):
@@ -221,7 +231,7 @@ async def _send_match(chat_id: int, code: str, text: str, file_id: str, url: str
     if await send_listing_photos(context.bot, context.bot_data["office_id"], chat_id, [(file_id, url)],
                                  caption=caption, reply_markup=keyboard):
         return
-    await context.bot.send_message(chat_id, caption, reply_markup=keyboard)
+    await _send_listing_message(context.bot, chat_id, caption, reply_markup=keyboard)
 
 
 async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -264,7 +274,8 @@ async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.D
         )
         return
 
-    await context.bot.send_message(
+    await _send_listing_message(
+        context.bot,
         chat_id,
         f"{len(payload)} ملک نزدیک به درخواست شما پیدا شد.\n"
         "برای هر ملک عکس اول و مشخصات تا انباری نشان داده می‌شود.\n"
@@ -273,6 +284,33 @@ async def _show_matches(chat_id: int, row: BuyerSession, context: ContextTypes.D
     )
     for code, text, file_id, url in payload:
         await _send_match(chat_id, code, text, file_id, url, context)
+
+
+def _cancel_search_delivery(chat_id: int, context: ContextTypes.DEFAULT_TYPE) -> None:
+    task = context.bot_data.get("search_deliveries", {}).pop(chat_id, None)
+    if task is not None:
+        task.cancel()
+
+
+def _start_search_delivery(update: Update, row: BuyerSession, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not context.application.running:
+        return
+    chat_id = row.chat_id
+    _cancel_search_delivery(chat_id, context)
+    deliveries = context.bot_data.setdefault("search_deliveries", {})
+    task = context.application.create_task(_show_matches(chat_id, row, context), update=update)
+    deliveries[chat_id] = task
+
+    def remove_finished(finished: asyncio.Task) -> None:
+        if deliveries.get(chat_id) is finished:
+            deliveries.pop(chat_id)
+
+    task.add_done_callback(remove_finished)
+
+
+def cancel_search_deliveries(application: Application) -> None:
+    for task in application.bot_data.pop("search_deliveries", {}).values():
+        task.cancel()
 
 
 def _reset_search(row: BuyerSession) -> None:
@@ -371,6 +409,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     if update.effective_chat.type != "private":
         return
+    _cancel_search_delivery(update.effective_chat.id, context)
     row = _session(context.bot_data["office_id"], update.effective_user.id, update.effective_chat.id)
     _reset_search(row)
     await update.message.reply_text(
@@ -415,10 +454,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     row = _session(context.bot_data["office_id"], update.effective_user.id, update.effective_chat.id)
     if text == RESTART:
+        _cancel_search_delivery(row.chat_id, context)
         _reset_search(row)
         await update.message.reply_text(DEAL_PROMPT, reply_markup=DEAL_KEYBOARD)
         return
     if text in DEAL_CHOICES and row.step in {"idle", "deal"}:
+        _cancel_search_delivery(row.chat_id, context)
         row.deal_type = DEAL_CHOICES[text]
         row.step = "kind"
         _save(row)
@@ -498,7 +539,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             row.bedrooms_skipped = False
         row.step = "idle"
         _save(row)
-        await _show_matches(update.effective_chat.id, row, context)
+        _start_search_delivery(update, row, context)
         return
 
     await update.message.reply_text(

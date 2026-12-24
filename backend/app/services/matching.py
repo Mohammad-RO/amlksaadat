@@ -203,8 +203,7 @@ def match_listings(
                 if r_low is not None:
                     query = query.filter(Listing.rent_max >= r_low)
 
-    rows = query.order_by(Listing.created_at.desc()).limit(80).all()
+    rows = query.order_by(Listing.created_at.desc()).all()
     if deposit is None and rent is None:
-        return rows[:15]
-    matched = [row for row in rows if _rent_money_matches(row, deposit, rent)]
-    return matched[:15]
+        return rows
+    return [row for row in rows if _rent_money_matches(row, deposit, rent)]

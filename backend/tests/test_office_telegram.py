@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -183,6 +184,58 @@ class TelegramOfficeIsolationTest(unittest.IsolatedAsyncioTestCase):
             context.bot_data["office_id"] = 2
             await _send_details(42, "12345678", context)
             self.assertIn("Other listing", bot.send_message.await_args_list[-2].args[1])
+
+    async def test_search_delivers_all_buy_and_rent_matches(self):
+        result_count = 81
+        codes: dict[str, set[str]] = {"sell": set(), "rent": set()}
+        with self.sessions.begin() as db:
+            db.add(Agent(id=1, office_id=1, phone="09120000000", name="Test agent"))
+            for deal, offset in (("sell", 0), ("rent", 100)):
+                for index in range(result_count):
+                    code = f"{offset + index:08d}"
+                    codes[deal].add(f"more:{code}")
+                    db.add(Listing(
+                        office_id=1, agent_id=1, unique_code=code, divar_token=f"test-{code}", divar_url="test",
+                        title=f"Listing {code}", structured_text=f"Listing {code}", category="residential",
+                        source="divar" if index % 2 == 0 else "kashano", deal_type=deal,
+                        deposit_min=100_000_000, deposit_max=100_000_000, rent_min=5_000_000, rent_max=5_000_000,
+                    ))
+
+        for deal in codes:
+            with self.subTest(deal=deal):
+                bot = AsyncMock()
+                if deal == "rent":
+                    bot.send_message.side_effect = [None] * 16 + [RetryAfter(2)] + [None] * (result_count - 15)
+                application = SimpleNamespace(running=True, create_task=lambda coro, **_: asyncio.create_task(coro))
+                context = SimpleNamespace(bot=bot, bot_data={"office_id": 1}, application=application)
+                update = SimpleNamespace(
+                    effective_chat=SimpleNamespace(type="private", id=42), effective_user=SimpleNamespace(id=42),
+                    message=SimpleNamespace(text="مهم نیست"),
+                )
+                with (
+                    patch("app.bot.handlers.SessionLocal", self.sessions),
+                    patch("app.bot.handlers.asyncio.sleep", new_callable=AsyncMock) as sleep,
+                ):
+                    row = _session(1, 42, 42)
+                    row.step, row.deal_type, row.category = "bedrooms", deal, "residential"
+                    row.rent_max = 8_000_000 if deal == "rent" else None
+                    _save(row)
+                    await on_text(update, context)
+                    await context.bot_data["search_deliveries"][42]
+
+                calls = bot.send_message.await_args_list
+                self.assertIn(f"{result_count} ملک", calls[0].args[1])
+                delivered = calls[1:]
+                if deal == "rent":
+                    sleep.assert_awaited_once_with(3)
+                    self.assertEqual(delivered[15], delivered[16])
+                    delivered = delivered[:15] + delivered[16:]
+                else:
+                    sleep.assert_not_awaited()
+                self.assertCountEqual(
+                    [call.kwargs["reply_markup"].inline_keyboard[0][0].callback_data for call in delivered],
+                    codes[deal],
+                )
 
     async def test_archive_file_is_uploaded_once_for_the_other_bot(self):
         archive = SimpleNamespace(id=1, get_file=AsyncMock(return_value=SimpleNamespace(
