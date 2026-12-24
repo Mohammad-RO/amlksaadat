@@ -1,6 +1,7 @@
 import unittest
 from datetime import date
 from time import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from cryptography.fernet import Fernet
@@ -8,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.bot.handlers import _send_details
 from app.database import Base
 from app.errors import AppError
 from app.models import Agent, KashanoConnection, Listing, Office, OfficeAdminAccess
@@ -177,6 +179,30 @@ class KashanoSyncTests(unittest.IsolatedAsyncioTestCase):
             matches = match_listings(db, area=(80, 90), office=1)
             self.assertEqual([(listing.unique_code, listing.area) for listing in matches], [("22222222", 85)])
             self.assertIn("متراژ: 85 متر", listing_preview(matches[0].structured_text))
+
+    async def test_telegram_details_show_kashano_code_for_an_existing_listing(self):
+        with self.sessions() as db:
+            kashano = db.query(Listing).filter_by(unique_code="22222222").one()
+            kashano.source_code = "1120533"
+            kashano.structured_text = "فروش آپارتمان\n\n📝 توضیحات\nمتراژ: ۸۵ متر\n\nکد: 22222222"
+            divar = db.query(Listing).filter_by(unique_code="11111111").one()
+            divar.structured_text = "فروش خانه\n\nکد: 11111111"
+            db.commit()
+
+        bot = AsyncMock()
+        context = SimpleNamespace(bot=bot, bot_data={"office_id": 1})
+        with (
+            patch("app.bot.handlers.SessionLocal", self.sessions),
+            patch("app.bot.handlers.send_listing_photos", new_callable=AsyncMock, return_value=True),
+        ):
+            await _send_details(123, "22222222", context)
+            await _send_details(123, "11111111", context)
+
+        kashano_text, divar_text = [call.args[1] for call in bot.send_message.await_args_list]
+        self.assertIn("کد: 1120533", kashano_text)
+        self.assertIn("📝 توضیحات\nمتراژ: ۸۵ متر", kashano_text)
+        self.assertNotIn("22222222", kashano_text)
+        self.assertIn("کد: 11111111", divar_text)
 
     async def test_failed_snapshot_and_scoped_manual_deletion(self):
         self.own_run()

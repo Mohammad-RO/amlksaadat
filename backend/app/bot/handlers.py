@@ -185,6 +185,10 @@ async def _send_details(chat_id: int, code: str, context: ContextTypes.DEFAULT_T
         consultant_name = listing.consultant_name or agent.name
         consultant_phone = listing.consultant_phone or agent.phone
         text = listing_details(listing.structured_text)
+        if listing.source == "kashano":
+            text = text.removesuffix(f"\nکد: {listing.unique_code}").rstrip()
+            if listing.source_code:
+                text = f"{text}\n\nکد: {listing.source_code}"
         text = f"{text}\n\nمشاور: {consultant_name}\nشماره تماس: {consultant_phone}"
         file_ids = list(listing.image_file_ids or [])
         urls = list(listing.image_urls or [])
